@@ -10,6 +10,11 @@ import pytest
 _tmp_dir = tempfile.mkdtemp()
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{os.path.join(_tmp_dir, 'test_ohada_analytics.db')}")
 os.environ.setdefault("FLASK_DEBUG", "0")
+# Set (not delete) these so python-dotenv's load_dotenv(override=False) in
+# app.py sees them as already-present and does NOT populate them from .env,
+# which would otherwise point the app at a real configured DB_HOST.
+for _var in ("DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME", "DB_PORT", "DB_DRIVER"):
+    os.environ.setdefault(_var, "")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

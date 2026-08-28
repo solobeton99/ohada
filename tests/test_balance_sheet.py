@@ -14,10 +14,16 @@ import tempfile
 import pytest
 
 # Use an isolated on-disk sqlite DB so this test never touches the real
-# ohada_app.db, and so create_app()'s seed_data() runs against a clean slate.
+# ohada_app.db (or a configured remote DB_HOST — see get_database_uri in
+# app.py, which always prefers DATABASE_URL over DB_* vars for exactly this
+# reason), and so create_app()'s seed_data() runs against a clean slate.
 _tmp_dir = tempfile.mkdtemp()
 os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmp_dir, 'test_ohada.db')}"
 os.environ["FLASK_DEBUG"] = "0"
+# Set (not delete) these so python-dotenv's load_dotenv(override=False) in
+# app.py sees them as already-present and does NOT populate them from .env.
+for _var in ("DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME", "DB_PORT", "DB_DRIVER"):
+    os.environ[_var] = ""
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

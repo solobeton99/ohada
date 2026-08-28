@@ -18,8 +18,15 @@ from flask_login import (
     logout_user,
 )
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import func, text
+from sqlalchemy import func, inspect, text
+from sqlalchemy.engine import URL
 from werkzeug.security import check_password_hash, generate_password_hash
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(dotenv_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+except Exception:  # pragma: no cover
+    pass
 
 try:
     import pandas as pd
@@ -458,16 +465,45 @@ class ContactMessage(db.Model):
 
 
 def ensure_schema_compatibility() -> None:
+    """Add columns introduced after the initial schema, for databases created
+    by an older version of the app. Uses SQLAlchemy's inspector rather than
+    SQLite's PRAGMA so this works the same on SQLite, MySQL/MariaDB, and
+    Postgres."""
+    inspector = inspect(db.engine)
     with db.engine.begin() as conn:
-        user_columns = conn.execute(text("PRAGMA table_info(users)")).fetchall()
-        existing = {row[1] for row in user_columns}
-        if "membership_plan_id" not in existing:
-            conn.execute(text("ALTER TABLE users ADD COLUMN membership_plan_id INTEGER"))
+        if "users" in inspector.get_table_names():
+            existing = {col["name"] for col in inspector.get_columns("users")}
+            if "membership_plan_id" not in existing:
+                conn.execute(text("ALTER TABLE users ADD COLUMN membership_plan_id INTEGER"))
 
-        plan_columns = conn.execute(text("PRAGMA table_info(membership_plans)")).fetchall()
-        existing_plan_columns = {row[1] for row in plan_columns}
-        if "payment_link" not in existing_plan_columns:
-            conn.execute(text("ALTER TABLE membership_plans ADD COLUMN payment_link VARCHAR(500) DEFAULT ''"))
+        if "membership_plans" in inspector.get_table_names():
+            existing_plan_columns = {col["name"] for col in inspector.get_columns("membership_plans")}
+            if "payment_link" not in existing_plan_columns:
+                conn.execute(text("ALTER TABLE membership_plans ADD COLUMN payment_link VARCHAR(500) DEFAULT ''"))
+
+
+def get_database_uri() -> str:
+    """Build the SQLAlchemy database URI. An explicit DATABASE_URL always
+    wins (this is how tests force an isolated SQLite file even when a real
+    DB_HOST is configured via .env — never reorder this check below the
+    DB_* branch, or tests can silently start hitting a real database).
+    Otherwise, discrete DB_* env vars are preferred (built via
+    SQLAlchemy's URL.create so special characters in the password are
+    escaped correctly — hand-formatting a URL string breaks on passwords
+    containing '@', ':', '/', etc.). Falls back to the local SQLite file
+    for development."""
+    if os.getenv("DATABASE_URL"):
+        return os.getenv("DATABASE_URL")
+    if os.getenv("DB_HOST") and os.getenv("DB_USER") and os.getenv("DB_NAME"):
+        return URL.create(
+            drivername=os.getenv("DB_DRIVER", "mysql+pymysql"),
+            username=os.getenv("DB_USER"),
+            password=os.getenv("DB_PASSWORD", ""),
+            host=os.getenv("DB_HOST"),
+            port=int(os.getenv("DB_PORT", "3306")),
+            database=os.getenv("DB_NAME"),
+        ).render_as_string(hide_password=False)
+    return f"sqlite:///{os.path.join(basedir, 'ohada_app.db')}"
 
 
 def create_app() -> Flask:
@@ -475,7 +511,7 @@ def create_app() -> Flask:
     app.config["ENV"] = os.getenv("FLASK_ENV", "development")
     app.config["DEBUG"] = os.getenv("FLASK_DEBUG", "1") == "1" or app.config["ENV"] == "development"
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key")
-    app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", f"sqlite:///{os.path.join(basedir, 'ohada_app.db')}")
+    app.config["SQLALCHEMY_DATABASE_URI"] = get_database_uri()
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
     db.init_app(app)
