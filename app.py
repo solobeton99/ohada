@@ -113,6 +113,7 @@ class MembershipPlan(db.Model):
     price_yearly = db.Column(db.Float, default=0.0)
     max_companies = db.Column(db.Integer, default=1)
     modules_json = db.Column(db.Text, default='["accounting", "dashboard"]')
+    payment_link = db.Column(db.String(500), default="")
     is_default = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -451,6 +452,11 @@ def ensure_schema_compatibility() -> None:
         if "membership_plan_id" not in existing:
             conn.execute(text("ALTER TABLE users ADD COLUMN membership_plan_id INTEGER"))
 
+        plan_columns = conn.execute(text("PRAGMA table_info(membership_plans)")).fetchall()
+        existing_plan_columns = {row[1] for row in plan_columns}
+        if "payment_link" not in existing_plan_columns:
+            conn.execute(text("ALTER TABLE membership_plans ADD COLUMN payment_link VARCHAR(500) DEFAULT ''"))
+
 
 def create_app() -> Flask:
     app = Flask(__name__)
@@ -473,6 +479,7 @@ def create_app() -> Flask:
     app.jinja_env.filters["normal_balance_label"] = normal_balance_label
     app.jinja_env.filters["status_label"] = status_label
     app.jinja_env.filters["thousands"] = format_thousands
+    app.jinja_env.filters["from_json"] = lambda value: json.loads(value) if value else []
     app.jinja_env.filters["module_label"] = module_label
 
     with app.app_context():
@@ -1448,7 +1455,8 @@ def index():
 
 @app.route("/pricing")
 def pricing():
-    return render_template("pricing.html")
+    plans_by_name = {plan.name: plan for plan in MembershipPlan.query.all()}
+    return render_template("pricing.html", plans_by_name=plans_by_name)
 
 
 @app.route("/ohada")
@@ -2052,6 +2060,10 @@ def admin_settings():
             max_companies = int(request.form.get(f"plan_max_companies_{plan.id}", 1) or 1)
             modules = request.form.getlist(f"plan_modules_{plan.id}")
             is_default = request.form.get(f"plan_default_{plan.id}") == "on"
+            payment_link = request.form.get(f"plan_payment_link_{plan.id}", "").strip()
+            if payment_link and not (payment_link.startswith("http://") or payment_link.startswith("https://")):
+                flash(f"Lien de paiement ignoré pour {plan_name or plan.name} : doit commencer par http:// ou https://.", "error")
+                payment_link = plan.payment_link or ""
             if not plan_name:
                 continue
             plan.name = plan_name
@@ -2061,6 +2073,7 @@ def admin_settings():
             plan.max_companies = max_companies
             plan.modules_json = json.dumps(modules or ["accounting", "dashboard"])
             plan.is_default = is_default
+            plan.payment_link = payment_link
 
         for key in [
             "smtp_host",

@@ -55,6 +55,12 @@
                 </div>
 
                 <div class="mt-3">
+                  <label class="form-label">Lien de paiement</label>
+                  <input class="form-control" type="url" placeholder="https://..." name="plan_payment_link_{{ plan.id }}" value="{{ plan.payment_link or '' }}">
+                  <div class="form-text">Si renseigné, le bouton "Choisir {{ plan.display_name or plan.name }}" sur /pricing ouvre ce lien dans un nouvel onglet au lieu de la connexion.</div>
+                </div>
+
+                <div class="mt-3">
                   <label class="form-label">Modules inclus</label>
                   <div class="d-flex flex-column gap-2 mt-2">
                     {% set modules = plan.modules_json | from_json if plan.modules_json else ['accounting', 'dashboard'] %}

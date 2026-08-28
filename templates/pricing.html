@@ -14,6 +14,9 @@
     </button>
   </div>
 
+  {% set free_plan = plans_by_name.get('Free') %}
+  {% set standard_plan = plans_by_name.get('Standard') %}
+  {% set premium_plan = plans_by_name.get('Premium') %}
   <div class="row g-4 justify-content-center align-items-stretch">
     <div class="col-lg-4">
       <div class="pricing-card">
@@ -27,7 +30,7 @@
           <li>Support communautaire</li>
         </ul>
         <div class="billing-note billing-note-placeholder">&nbsp;</div>
-        <a class="btn btn-outline-primary w-100" href="{{ url_for('login') }}">Essayer</a>
+        <a class="btn btn-outline-primary w-100" href="{{ free_plan.payment_link if free_plan and free_plan.payment_link else url_for('login') }}" {% if free_plan and free_plan.payment_link %}target="_blank" rel="noopener"{% endif %}>Essayer</a>
       </div>
     </div>
 
@@ -43,7 +46,7 @@
           <li>Rapports et suivi financier</li>
         </ul>
         <div class="billing-note" data-monthly="Ou 60 000 FCFA / an" data-yearly="Facturé 36 000 FCFA / an — économisez 40%">Ou 60 000 FCFA / an</div>
-        <a class="btn btn-primary w-100" href="{{ url_for('login') }}">Choisir Standard</a>
+        <a class="btn btn-primary w-100" href="{{ standard_plan.payment_link if standard_plan and standard_plan.payment_link else url_for('login') }}" {% if standard_plan and standard_plan.payment_link %}target="_blank" rel="noopener"{% endif %}>Choisir Standard</a>
       </div>
     </div>
 
@@ -60,7 +63,7 @@
           <li>Workflow de direction & audit</li>
         </ul>
         <div class="billing-note" data-monthly="Ou 144 000 FCFA / an" data-yearly="Facturé 86 400 FCFA / an — économisez 40%">Ou 144 000 FCFA / an</div>
-        <a class="btn btn-outline-primary w-100" href="{{ url_for('login') }}">Découvrir Premium</a>
+        <a class="btn btn-outline-primary w-100" href="{{ premium_plan.payment_link if premium_plan and premium_plan.payment_link else url_for('login') }}" {% if premium_plan and premium_plan.payment_link %}target="_blank" rel="noopener"{% endif %}>Découvrir Premium</a>
       </div>
     </div>
   </div>
