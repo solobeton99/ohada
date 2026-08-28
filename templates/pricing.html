@@ -2,16 +2,23 @@
 {% block title %}Pricing{% endblock %}
 {% block content %}
 <section class="pricing-hero">
-  <div class="section-heading text-center mb-5">
+  <div class="section-heading text-center mb-4">
     <span class="eyebrow">Tarifs clairs</span>
     <h2>Choisissez le niveau qui correspond à votre croissance, sans friction.</h2>
+  </div>
+
+  <div class="billing-toggle" role="group" aria-label="Choix de facturation">
+    <button type="button" class="billing-toggle-btn active" data-billing="monthly">Mensuel</button>
+    <button type="button" class="billing-toggle-btn" data-billing="yearly">
+      Annuel <span class="discount-pill">-40%</span>
+    </button>
   </div>
 
   <div class="row g-4 justify-content-center align-items-stretch">
     <div class="col-lg-4">
       <div class="pricing-card">
         <div class="plan-tag">Free</div>
-        <h3>0 <span>FCFA</span></h3>
+        <h3><span class="price-amount" data-monthly="0" data-yearly="0">0</span> <span>FCFA</span></h3>
         <p>Parfait pour tester la plateforme et gérer jusqu’à 25 transactions.</p>
         <ul>
           <li>Jusqu’à 25 transactions</li>
@@ -19,6 +26,7 @@
           <li>Dashboard de base</li>
           <li>Support communautaire</li>
         </ul>
+        <div class="billing-note billing-note-placeholder">&nbsp;</div>
         <a class="btn btn-outline-primary w-100" href="{{ url_for('login') }}">Essayer</a>
       </div>
     </div>
@@ -26,7 +34,7 @@
     <div class="col-lg-4">
       <div class="pricing-card featured-plan">
         <div class="plan-tag">Standard</div>
-        <h3>5 000 <span>FCFA / mois</span></h3>
+        <h3><span class="price-amount" data-monthly="5 000" data-yearly="3 000">5 000</span> <span>FCFA / mois</span></h3>
         <p>Pour les PME qui souhaitent piloter leurs finances, factures et opérations de façon fiable.</p>
         <ul>
           <li>Sociétés illimitées</li>
@@ -34,7 +42,7 @@
           <li>Banque & rapprochement</li>
           <li>Rapports et suivi financier</li>
         </ul>
-        <div class="billing-note">Ou 39 000 FCFA / an</div>
+        <div class="billing-note" data-monthly="Ou 60 000 FCFA / an" data-yearly="Facturé 36 000 FCFA / an — économisez 40%">Ou 60 000 FCFA / an</div>
         <a class="btn btn-primary w-100" href="{{ url_for('login') }}">Choisir Standard</a>
       </div>
     </div>
@@ -42,7 +50,7 @@
     <div class="col-lg-4">
       <div class="pricing-card">
         <div class="plan-tag">Premium</div>
-        <h3>12 000 <span>FCFA / mois</span></h3>
+        <h3><span class="price-amount" data-monthly="12 000" data-yearly="7 200">12 000</span> <span>FCFA / mois</span></h3>
         <p>Pour les groupes qui veulent de l’excellence, la multi-entreprise et un accompagnement premium.</p>
         <ul>
           <li>Multi-entreprises</li>
@@ -51,7 +59,7 @@
           <li>Support dédié</li>
           <li>Workflow de direction & audit</li>
         </ul>
-        <div class="billing-note">Ou 96 000 FCFA / an</div>
+        <div class="billing-note" data-monthly="Ou 144 000 FCFA / an" data-yearly="Facturé 86 400 FCFA / an — économisez 40%">Ou 144 000 FCFA / an</div>
         <a class="btn btn-outline-primary w-100" href="{{ url_for('login') }}">Découvrir Premium</a>
       </div>
     </div>
@@ -73,7 +81,7 @@
         </div>
         <div class="faq-item">
           <h4>Le tarif Standard est-il en FCFA ?</h4>
-          <p>Oui. Le plan Standard est à 5 000 FCFA par mois, ou 39 000 FCFA par an si vous souhaitez économiser sur le long terme.</p>
+          <p>Oui. Le plan Standard est à 5 000 FCFA par mois, ou 36 000 FCFA par an en facturation annuelle (-40%).</p>
         </div>
         <div class="faq-item">
           <h4>Peut-on utiliser un compte de démonstration ?</h4>
@@ -100,4 +108,24 @@
     </div>
   </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const buttons = document.querySelectorAll('.billing-toggle-btn');
+  const amounts = document.querySelectorAll('.price-amount[data-monthly]');
+  const notes = document.querySelectorAll('.billing-note[data-monthly]');
+
+  function setBilling(mode) {
+    buttons.forEach((btn) => btn.classList.toggle('active', btn.dataset.billing === mode));
+    amounts.forEach((el) => { el.textContent = el.dataset[mode]; });
+    notes.forEach((el) => { el.textContent = el.dataset[mode]; });
+  }
+
+  buttons.forEach((btn) => {
+    btn.addEventListener('click', () => setBilling(btn.dataset.billing));
+  });
+})();
+</script>
 {% endblock %}
