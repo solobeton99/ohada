@@ -1,22 +1,31 @@
 {% extends 'base.html' %}
 {% block title %}Plan comptable{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h2>Plan comptable OHADA</h2>
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Comptabilité</span>
+    <h2 class="page-title mb-0">Plan comptable OHADA</h2>
+  </div>
   <a class="btn btn-primary" href="{{ url_for('add_account') }}">Ajouter un compte</a>
 </div>
-<table class="table table-striped table-bordered">
-  <thead><tr><th>Code</th><th>Nom</th><th>Classe</th><th>Type</th><th>Solde normal</th></tr></thead>
-  <tbody>
-    {% for account in accounts %}
-      <tr>
-        <td>{{ account.account_code }}</td>
-        <td>{{ account.account_name }}</td>
-        <td>{{ account.account_class|account_class_label }}</td>
-        <td>{{ account.account_type|account_type_label }}</td>
-        <td>{{ account.normal_balance|normal_balance_label }}</td>
-      </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<div class="section-card">
+  <div class="table-wrap">
+    <table class="table modern-table">
+      <thead><tr><th>Code</th><th>Nom</th><th>Classe</th><th>Type</th><th>Solde normal</th></tr></thead>
+      <tbody>
+        {% for account in accounts %}
+          <tr>
+            <td class="fw-semibold">{{ account.account_code }}</td>
+            <td>{{ account.account_name }}</td>
+            <td>{{ account.account_class|account_class_label }}</td>
+            <td>{{ account.account_type|account_type_label }}</td>
+            <td>{{ account.normal_balance|normal_balance_label }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="text-center text-muted py-4">Aucun compte pour le moment.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 {% endblock %}

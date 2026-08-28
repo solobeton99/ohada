@@ -1,13 +1,22 @@
 {% extends 'base.html' %}
 {% block title %}Journaux{% endblock %}
 {% block content %}
-<h2 class="mb-3">Journaux</h2>
-<table class="table table-striped table-bordered">
-  <thead><tr><th>Code</th><th>Nom</th><th>Description</th></tr></thead>
-  <tbody>
-    {% for journal in journals %}
-      <tr><td>{{ journal.code }}</td><td>{{ journal.name }}</td><td>{{ journal.description }}</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
+<div class="page-header mb-4">
+  <span class="eyebrow">Comptabilité</span>
+  <h2 class="page-title mb-0">Journaux</h2>
+</div>
+<div class="section-card">
+  <div class="table-wrap">
+    <table class="table modern-table">
+      <thead><tr><th>Code</th><th>Nom</th><th>Description</th></tr></thead>
+      <tbody>
+        {% for journal in journals %}
+          <tr><td class="fw-semibold">{{ journal.code }}</td><td>{{ journal.name }}</td><td>{{ journal.description }}</td></tr>
+        {% else %}
+          <tr><td colspan="3" class="text-center text-muted py-4">Aucun journal pour le moment.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 {% endblock %}

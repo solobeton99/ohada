@@ -20,18 +20,33 @@
       <div class="collapse navbar-collapse" id="mainNav">
         {% if current_user.is_authenticated %}
           <ul class="navbar-nav mx-auto">
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('dashboard') }}">Tableau de bord</a></li>
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('accounts') }}">Comptes</a></li>
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('journal_entries') }}">Écritures</a></li>
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('banking') }}">Banque</a></li>
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('invoices') }}">Factures</a></li>
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('customers') }}">Clients</a></li>
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('suppliers') }}">Fournisseurs</a></li>
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('reports') }}">Rapports</a></li>
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('financial_statements') }}">États financiers</a></li>
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('analytics_dashboard') }}">Analyses</a></li>
+            <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'dashboard' }}" href="{{ url_for('dashboard') }}">Tableau de bord</a></li>
+            <li class="nav-item dropdown">
+              <a class="nav-link dropdown-toggle {{ 'active' if request.endpoint in ['accounts','journal_entries','reports','financial_statements'] }}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Comptabilité</a>
+              <ul class="dropdown-menu">
+                <li><a class="dropdown-item" href="{{ url_for('accounts') }}">Comptes</a></li>
+                <li><a class="dropdown-item" href="{{ url_for('journal_entries') }}">Écritures</a></li>
+                <li><a class="dropdown-item" href="{{ url_for('reports') }}">Rapports</a></li>
+                <li><a class="dropdown-item" href="{{ url_for('financial_statements') }}">États financiers</a></li>
+              </ul>
+            </li>
+            <li class="nav-item dropdown">
+              <a class="nav-link dropdown-toggle {{ 'active' if request.endpoint in ['banking','invoices'] }}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Trésorerie</a>
+              <ul class="dropdown-menu">
+                <li><a class="dropdown-item" href="{{ url_for('banking') }}">Banque</a></li>
+                <li><a class="dropdown-item" href="{{ url_for('invoices') }}">Factures</a></li>
+              </ul>
+            </li>
+            <li class="nav-item dropdown">
+              <a class="nav-link dropdown-toggle {{ 'active' if request.endpoint in ['customers','suppliers'] }}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Tiers</a>
+              <ul class="dropdown-menu">
+                <li><a class="dropdown-item" href="{{ url_for('customers') }}">Clients</a></li>
+                <li><a class="dropdown-item" href="{{ url_for('suppliers') }}">Fournisseurs</a></li>
+              </ul>
+            </li>
+            <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'analytics_dashboard' }}" href="{{ url_for('analytics_dashboard') }}">Analyses</a></li>
             {% if current_user.role == 'admin' %}
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_settings') }}">Admin</a></li>
+              <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'admin_settings' }}" href="{{ url_for('admin_settings') }}">Admin</a></li>
             {% endif %}
           </ul>
         {% else %}

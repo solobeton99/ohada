@@ -510,8 +510,10 @@ def format_currency(value) -> str:
         amount = float(value)
     except (TypeError, ValueError):
         amount = 0.0
-    formatted = f"{amount:,.0f}".replace(",", " ")
-    return f"{formatted} FCFA"
+    # Non-breaking spaces so "2 450 000 FCFA" never wraps mid-number inside
+    # a narrow table cell.
+    formatted = f"{amount:,.0f}".replace(",", " ")
+    return f"{formatted} FCFA"
 
 
 def format_thousands(value) -> str:
@@ -521,7 +523,7 @@ def format_thousands(value) -> str:
         amount = float(value)
     except (TypeError, ValueError):
         amount = 0.0
-    return f"{amount:,.2f}".replace(",", " ")
+    return f"{amount:,.2f}".replace(",", " ")
 
 
 def status_label(value):
@@ -2612,7 +2614,17 @@ def payments():
     payment_list = Payment.query.filter_by(company_id=company.id).order_by(Payment.payment_date.desc()).all()
     invoices_list = Invoice.query.filter_by(company_id=company.id).all()
     customers_list = Customer.query.filter_by(company_id=company.id).all()
-    return render_template("payments.html", company=company, payments=payment_list, invoices=invoices_list, customers=customers_list)
+    invoices_by_id = {invoice.id: invoice for invoice in invoices_list}
+    customers_by_id = {customer.id: customer for customer in customers_list}
+    return render_template(
+        "payments.html",
+        company=company,
+        payments=payment_list,
+        invoices=invoices_list,
+        customers=customers_list,
+        invoices_by_id=invoices_by_id,
+        customers_by_id=customers_by_id,
+    )
 
 
 def get_account_statement_balances(company_id: int):
