@@ -1,0 +1,79 @@
+"""Regression test for self-service registration tenant isolation.
+
+Every new self-service signup (no invite token) must get its own Company
+with its own SYSCOHADA chart of accounts — never the shared/first company
+in the database. Two unrelated signups must never end up as members of the
+same company or see each other's ledger data.
+"""
+import os
+import sys
+import tempfile
+
+import pytest
+
+_tmp_dir = tempfile.mkdtemp()
+os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmp_dir, 'test_ohada_multitenancy.db')}"
+os.environ["FLASK_DEBUG"] = "0"
+for _var in ("DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME", "DB_PORT", "DB_DRIVER"):
+    os.environ[_var] = ""
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import app as app_module  # noqa: E402
+
+
+@pytest.fixture()
+def client():
+    app_module.app.config["TESTING"] = True
+    with app_module.app.test_client() as c:
+        yield c
+
+
+def _register(client, name, email, password="TestPass2026!"):
+    return client.post(
+        "/register",
+        data={
+            "name": name,
+            "email": email,
+            "password": password,
+            "confirm_password": password,
+            "plan": "Free",
+        },
+        follow_redirects=True,
+    )
+
+
+def test_self_service_signup_gets_its_own_isolated_company(client):
+    with app_module.app.app_context():
+        seeded_company = app_module.Company.query.first()
+        seeded_company_id = seeded_company.id
+
+    resp_a = _register(client, "Alice Owner", "alice.tenant.test@example.com")
+    assert resp_a.status_code == 200
+
+    with app_module.app.app_context():
+        user_a = app_module.User.query.filter_by(email="alice.tenant.test@example.com").first()
+        assert user_a is not None
+        company_a_id = user_a.company_id
+        # Must NOT land in the pre-existing seeded/demo company.
+        assert company_a_id != seeded_company_id
+        # The new company must have its own full SYSCOHADA chart of accounts.
+        accounts_a = app_module.Account.query.filter_by(company_id=company_a_id).count()
+        assert accounts_a == len(app_module.SYSCOHADA_DEFAULT_ACCOUNTS)
+
+    client.get("/logout")
+
+    resp_b = _register(client, "Bob Owner", "bob.tenant.test@example.com")
+    assert resp_b.status_code == 200
+
+    with app_module.app.app_context():
+        user_b = app_module.User.query.filter_by(email="bob.tenant.test@example.com").first()
+        assert user_b is not None
+        company_b_id = user_b.company_id
+        assert company_b_id != seeded_company_id
+        # Two unrelated signups must never share a company.
+        assert company_b_id != company_a_id
+
+        # Each user's membership must point at their own company only.
+        memberships_b = app_module.UserCompany.query.filter_by(user_id=user_b.id).all()
+        assert [m.company_id for m in memberships_b] == [company_b_id]

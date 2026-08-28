@@ -1651,8 +1651,22 @@ def register():
             return render_template("register.html", plans=plans, selected_plan_name=selected_plan_name, invite_token=invite_token)
 
         selected_plan = MembershipPlan.query.filter_by(name=selected_plan_name).first() or MembershipPlan.query.filter_by(name="Free").first() or MembershipPlan.query.first()
-        company = Company.query.first() or Company(name="My Company", currency="XOF", country="CI", ohada_version="SYSCOHADA")
-        if not company.id:
+
+        # Only trust the invite if its token is valid, still pending, and was
+        # actually issued to this email address.
+        invite = None
+        if invite_token:
+            candidate = CompanyInvitation.query.filter_by(token=invite_token, status="pending").first()
+            if candidate and candidate.email.lower() == email.lower():
+                invite = candidate
+
+        if invite:
+            company = invite.company
+        else:
+            # Self-service signup: this is a multi-tenant SaaS, so every new
+            # account gets its own isolated company and SYSCOHADA chart of
+            # accounts — never the shared/first company in the database.
+            company = Company(name=f"Société de {name}", currency="XOF", country="CI", ohada_version="SYSCOHADA")
             db.session.add(company)
             db.session.flush()
             add_default_accounts(company)
@@ -1667,24 +1681,27 @@ def register():
         user.set_password(password)
         db.session.add(user)
         db.session.flush()
-        # if there is an invite token, attach the user to the invited company but keep membership pending for admin approval
-        if invite_token:
-            inv = CompanyInvitation.query.filter_by(token=invite_token, status="pending").first()
-            if inv and inv.email.lower() == email.lower():
-                ensure_user_company_membership(user, inv.company, role=inv.role or "member")
-                m = UserCompany.query.filter_by(user_id=user.id, company_id=inv.company.id).first()
-                if m:
-                    m.is_active = False
-                    db.session.add(m)
-                inv.status = "requested"
-                inv.accepted_at = datetime.utcnow()
-                db.session.add(inv)
+
+        if invite:
+            # Attach the user to the invited company but keep membership
+            # pending for admin approval.
+            ensure_user_company_membership(user, invite.company, role=invite.role or "member")
+            m = UserCompany.query.filter_by(user_id=user.id, company_id=invite.company.id).first()
+            if m:
+                m.is_active = False
+                db.session.add(m)
+            invite.status = "requested"
+            invite.accepted_at = datetime.utcnow()
+            db.session.add(invite)
         else:
-            ensure_user_company_membership(user, company)
+            ensure_user_company_membership(user, company, role="admin")
 
         db.session.commit()
         login_user(user)
-        flash("Inscription terminée. Bienvenue ! Votre demande d'accès (si invitation) est en attente de validation.", "success")
+        if invite:
+            flash("Inscription terminée. Votre demande d'accès à la société est en attente de validation par un administrateur.", "success")
+        else:
+            flash("Inscription terminée. Bienvenue sur OHADA360 !", "success")
         return redirect(url_for("dashboard"))
 
     return render_template("register.html", plans=plans, selected_plan_name=selected_plan_name, invite_token=invite_token)
