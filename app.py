@@ -19,6 +19,7 @@ from flask_login import (
 )
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import func, inspect, text
+from sqlalchemy.dialects.mysql import LONGBLOB
 from sqlalchemy.engine import URL
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -439,6 +440,11 @@ class DataUpload(db.Model):
     saved_name = db.Column(db.String(255), nullable=False)
     file_type = db.Column(db.String(30), nullable=False)
     file_size = db.Column(db.Integer, default=0)
+    # Raw file bytes stored in the DB rather than on local disk, so uploads
+    # survive on hosts with an ephemeral/read-only filesystem (e.g. Vercel
+    # serverless functions). LONGBLOB on MySQL (up to 4GB); plain BLOB on
+    # SQLite for local dev/tests.
+    file_data = db.Column(db.LargeBinary().with_variant(LONGBLOB, "mysql"), nullable=True)
     uploaded_at = db.Column(db.DateTime, default=datetime.utcnow)
     status = db.Column(db.String(40), default="processed")
     row_count = db.Column(db.Integer, default=0)
@@ -480,6 +486,12 @@ def ensure_schema_compatibility() -> None:
             existing_plan_columns = {col["name"] for col in inspector.get_columns("membership_plans")}
             if "payment_link" not in existing_plan_columns:
                 conn.execute(text("ALTER TABLE membership_plans ADD COLUMN payment_link VARCHAR(500) DEFAULT ''"))
+
+        if "data_uploads" in inspector.get_table_names():
+            existing_upload_columns = {col["name"] for col in inspector.get_columns("data_uploads")}
+            if "file_data" not in existing_upload_columns:
+                blob_type = "LONGBLOB" if db.engine.dialect.name == "mysql" else "BLOB"
+                conn.execute(text(f"ALTER TABLE data_uploads ADD COLUMN file_data {blob_type}"))
 
 
 def get_database_uri() -> str:
@@ -1206,29 +1218,35 @@ def _answer_question_heuristic(question, analysis, df):
     return result
 
 
-def _create_upload_record(company_id, uploaded_file, file_type, save_path):
-    df = None
+def _dataframe_from_bytes(file_bytes: bytes, file_type: str):
+    """Parse uploaded-dataset bytes into a DataFrame. Shared by the initial
+    upload (which also persists the bytes) and by the Q&A route (which
+    re-reads them from the DB — there is no local disk involved anywhere in
+    this flow, which matters on serverless hosts with an ephemeral
+    filesystem)."""
     if pd is None:
         raise RuntimeError("Pandas n’est pas disponible dans l’environnement actuel.")
 
-    file_bytes = uploaded_file.read()
     if file_type == "csv":
-        df = pd.read_csv(BytesIO(file_bytes))
-    elif file_type == "excel":
-        df = pd.read_excel(BytesIO(file_bytes), engine="openpyxl")
-    elif file_type == "json":
+        return pd.read_csv(BytesIO(file_bytes))
+    if file_type == "excel":
+        return pd.read_excel(BytesIO(file_bytes), engine="openpyxl")
+    if file_type == "json":
         text = file_bytes.decode("utf-8", errors="ignore")
-        df = pd.read_json(StringIO(text))
-    elif file_type == "pdf":
+        return pd.read_json(StringIO(text))
+    if file_type == "pdf":
         if PdfReader is None:
-            df = pd.DataFrame({"source": ["pdf_text"], "value": ["PDF parsing unavailable"]})
-        else:
-            reader = PdfReader(BytesIO(file_bytes))
-            text = "\n".join(page.extract_text() or "" for page in reader.pages)
-            rows = [line.strip() for line in text.splitlines() if line.strip()]
-            df = pd.DataFrame({"text": rows[:200]})
-    else:
-        raise ValueError(f"The file type '{file_type}' is not supported.")
+            return pd.DataFrame({"source": ["pdf_text"], "value": ["PDF parsing unavailable"]})
+        reader = PdfReader(BytesIO(file_bytes))
+        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        rows = [line.strip() for line in text.splitlines() if line.strip()]
+        return pd.DataFrame({"text": rows[:200]})
+    raise ValueError(f"The file type '{file_type}' is not supported.")
+
+
+def _create_upload_record(company_id, uploaded_file, file_type):
+    file_bytes = uploaded_file.read()
+    df = _dataframe_from_bytes(file_bytes, file_type)
 
     if df is None or df.empty:
         raise ValueError("Le fichier téléchargé ne contient pas de données exploitables.")
@@ -1237,9 +1255,10 @@ def _create_upload_record(company_id, uploaded_file, file_type, save_path):
     upload = DataUpload(
         company_id=company_id,
         original_name=uploaded_file.filename,
-        saved_name=save_path.name,
+        saved_name=uploaded_file.filename,
         file_type=file_type,
         file_size=len(file_bytes),
+        file_data=file_bytes,
         status="processed",
         row_count=len(df),
         column_count=len(df.columns),
@@ -3111,16 +3130,9 @@ def analytics_upload():
         flash("Type de fichier non pris en charge. Utilisez CSV, Excel, JSON ou PDF.", "error")
         return redirect(url_for("analytics_dashboard"))
 
-    upload_dir = Path(basedir) / "uploads" / str(company.id)
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    saved_name = f"{datetime.utcnow().strftime('%Y%m%d%H%M%S')}_{Path(upload_file.filename).name}"
-    destination = upload_dir / saved_name
-    upload_file.seek(0)
-    upload_file.save(destination)
-
     try:
         upload_file.seek(0)
-        upload, analysis = _create_upload_record(company.id, upload_file, file_type, destination)
+        upload, analysis = _create_upload_record(company.id, upload_file, file_type)
         flash("Fichier importé et analyse générée avec succès.", "success")
         return redirect(url_for("analytics_dashboard", dataset_id=upload.id))
     except Exception as exc:
@@ -3170,21 +3182,12 @@ def analytics_ask(upload_id):
         flash("Posez une question sur les données pour lancer l’analyse métier.", "error")
         return redirect(url_for("analytics_detail", upload_id=upload.id))
 
-    file_path = Path(basedir) / "uploads" / str(company.id) / upload.saved_name
     df = None
-    if file_path.exists():
-        extension = file_path.suffix.lower()
-        if extension == ".csv":
-            df = pd.read_csv(file_path) if pd is not None else None
-        elif extension in {".xlsx", ".xls"}:
-            df = pd.read_excel(file_path, engine="openpyxl") if pd is not None else None
-        elif extension == ".json":
-            df = pd.read_json(file_path) if pd is not None else None
-        elif extension == ".pdf":
-            if PdfReader is not None:
-                reader = PdfReader(str(file_path))
-                text = "\n".join(page.extract_text() or "" for page in reader.pages)
-                df = pd.DataFrame({"text": [line.strip() for line in text.splitlines() if line.strip()]})
+    if upload.file_data:
+        try:
+            df = _dataframe_from_bytes(upload.file_data, upload.file_type)
+        except Exception:
+            df = None
     if df is None:
         flash("Le fichier n’a pas pu être relu pour répondre à la question.", "error")
         return redirect(url_for("analytics_detail", upload_id=upload.id))
