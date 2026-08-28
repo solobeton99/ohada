@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}Sociétés{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Multi-entreprise</span>
+    <h2 class="page-title mb-0">Mes sociétés</h2>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('add_company') }}">Ajouter une société</a>
+</div>
+
+<div class="row g-4">
+  {% for company in companies %}
+    <div class="col-lg-4">
+      <div class="section-card h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div>
+            <div class="company-pill">{{ company.country }}</div>
+          </div>
+          {% if active_company and company.id == active_company.id %}
+            <span class="status-badge status-posted">Active</span>
+          {% endif %}
+        </div>
+        <h4 class="mb-2">{{ company.name }}</h4>
+        <p class="text-muted mb-3">{{ company.currency }} · {{ company.ohada_version or 'SYSCOHADA' }}</p>
+        <div class="d-grid gap-2">
+          <a class="btn btn-outline-primary btn-sm" href="{{ url_for('switch_company', company_id=company.id) }}">Basculer vers cette société</a>
+        </div>
+      </div>
+    </div>
+  {% else %}
+    <div class="col-12">
+      <div class="section-card text-center py-5">
+        <p class="mb-3 text-muted">Aucune société n’est encore associée à ce compte.</p>
+        <a class="btn btn-primary" href="{{ url_for('add_company') }}">Créer ma première société</a>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

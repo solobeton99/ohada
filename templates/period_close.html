@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block title %}Clôture du mois{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Clôture</span>
+    <h2 class="page-title mb-0">Clôture mensuelle</h2>
+  </div>
+  <div class="company-pill">{{ company.name }}</div>
+</div>
+
+<div class="section-card mb-4">
+  <div class="section-header"><h4>Checklist de clôture</h4></div>
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead><tr><th>Étape</th><th>Responsable</th><th>Statut</th></tr></thead>
+      <tbody>
+        <tr><td>Validation des écritures du mois</td><td>Comptabilité</td><td><span class="status-badge status-posted">OK</span></td></tr>
+        <tr><td>Contrôle des rapprochements bancaires</td><td>Finance</td><td><span class="status-badge status-posted">OK</span></td></tr>
+        <tr><td>Vérification TVA et assujettissements</td><td>Finances</td><td><span class="status-badge status-draft">À contrôler</span></td></tr>
+        <tr><td>Validation du compte de résultat</td><td>Direction</td><td><span class="status-badge status-draft">À valider</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="section-card">
+      <div class="section-header"><h4>Pourquoi c’est critique</h4></div>
+      <div class="p-3">
+        <ul class="mb-0">
+          <li>Les soldes de trésorerie doivent être alignés avant la clôture.</li>
+          <li>Le résultat mensuel est la base des décisions de gestion.</li>
+          <li>La TVA et les dettes fournisseurs doivent être contrôlées avant les paiements.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="section-card">
+      <div class="section-header"><h4>Flux de travail recommandé</h4></div>
+      <div class="p-3">
+        <ol class="mb-0">
+          <li>Valider les pièces comptables</li>
+          <li>Rapprocher les comptes bancaires</li>
+          <li>Vérifier les écarts de balance</li>
+          <li>Publier le compte de résultat</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

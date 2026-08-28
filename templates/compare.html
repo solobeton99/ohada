@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+{% block title %}Comparatif{% endblock %}
+{% block content %}
+<section class="comparison-hero">
+  <div class="section-heading text-center mb-5">
+    <span class="eyebrow">Pourquoi les équipes migrent</span>
+    <h2>Conçu pour les entreprises africaines — pas seulement pour la comptabilité générique.</h2>
+  </div>
+
+  <div class="comparison-table-wrap">
+    <table class="comparison-table">
+      <thead>
+        <tr>
+          <th>Capacité</th>
+          <th>Excel / Sheets</th>
+          <th>Comptabilité générique</th>
+          <th>OHADA360.com</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Visibilité de trésorerie</td>
+          <td>Manuelle et fragmentée</td>
+          <td>Rapports basiques</td>
+          <td class="highlight-cell">Dashboard en direct + vue KPI</td>
+        </tr>
+        <tr>
+          <td>Suivi des factures</td>
+          <td>Risque de feuille de calcul</td>
+          <td>Souvent limité</td>
+          <td class="highlight-cell">Workflow structuré de recouvrement</td>
+        </tr>
+        <tr>
+          <td>Dossiers clients / fournisseurs</td>
+          <td>Tableaux dispersés</td>
+          <td>Contacts génériques</td>
+          <td class="highlight-cell">Données financières opérationnelles</td>
+        </tr>
+        <tr>
+          <td>Rapprochement bancaire</td>
+          <td>Long et fastidieux</td>
+          <td>Matching basique</td>
+          <td class="highlight-cell">Workflow de suivi de trésorerie</td>
+        </tr>
+        <tr>
+          <td>Reporting exécutif</td>
+          <td>Export manuel</td>
+          <td>Souvent basé sur des modèles</td>
+          <td class="highlight-cell">Prêt pour les décisions de direction</td>
+        </tr>
+        <tr>
+          <td>Contexte OHADA / SYSCOHADA</td>
+          <td>Non</td>
+          <td>Partiel</td>
+          <td class="highlight-cell">Conçu pour les réalités africaines</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="cta-section">
+  <div class="cta-box">
+    <div>
+      <span class="eyebrow">Sans formulaire</span>
+      <h3>Testez immédiatement le produit via un compte démo lecture seule.</h3>
+    </div>
+    <div class="cta-actions">
+      <a class="btn btn-primary btn-lg" href="{{ url_for('login') }}">Utiliser la démo</a>
+      <a class="btn btn-outline-light btn-lg" href="{{ url_for('pricing') }}">Voir les tarifs</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

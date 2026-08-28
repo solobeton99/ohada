@@ -1,0 +1,332 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="dashboard-shell">
+  <div class="page-header d-flex justify-content-between align-items-center mb-4">
+    <div>
+      <span class="eyebrow">Vue d’ensemble</span>
+      <h2 class="page-title mb-0">Tableau de bord financier</h2>
+    </div>
+    <div class="dashboard-header-actions d-flex align-items-center gap-2">
+      {% if company %}
+        <div class="company-pill">{{ company.name }} · {{ company.currency }}</div>
+      {% endif %}
+      <div class="dashboard-header-actions d-flex align-items-center gap-2">
+        <button id="dashboardFocusToggle" class="btn btn-primary btn-sm dashboard-focus-btn" type="button" aria-label="Toggle focus mode">
+          Mode focus
+        </button>
+        <button id="dashboardFullscreenToggle" class="btn btn-outline-primary btn-sm dashboard-fullscreen-btn" type="button" aria-label="Toggle full screen">
+          Plein écran
+        </button>
+      </div>
+    </div>
+  </div>
+
+<div class="row g-4 mb-4">
+  <div class="col-12">
+    <div class="section-card membership-card">
+      <div class="section-header d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <h4>Plan d’abonnement</h4>
+        {% if current_user.role == 'admin' %}
+          <a href="{{ url_for('admin_settings') }}" class="link-btn">Gérer les plans</a>
+        {% endif %}
+      </div>
+      <div class="membership-grid mt-3">
+        <div class="membership-stat">
+          <span class="stat-label">Plan actif</span>
+          <div class="membership-pill">{{ membership.plan_name }}</div>
+          <div class="stat-meta">{{ membership.monthly_price }} FCFA / mois</div>
+        </div>
+        <div class="membership-stat">
+          <span class="stat-label">Sociétés</span>
+          <div class="stat-value">{{ membership.company_count }} / {{ membership.company_limit }}</div>
+          <div class="stat-meta">{{ membership.remaining_companies }} restantes</div>
+        </div>
+        <div class="membership-stat membership-wide">
+          <span class="stat-label">Modules inclus</span>
+          <div class="module-list">
+            {% for module in membership.modules[:8] %}
+              <span class="module-tag">{{ module }}</span>
+            {% else %}
+            <span class="module-tag">comptabilité</span>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="plan-progress mt-3">
+        <div class="plan-progress-bar" style="width: {{ ((membership.company_count / membership.company_limit) * 100) if membership.company_limit else 100 }}%"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-12 col-md-6 col-xl-3">
+    <div class="stat-card stat-card-blue">
+      <div class="stat-label">Revenus</div>
+      <div class="stat-value">{{ '%.2f'|format(metrics.total_revenue) }}</div>
+      <div class="stat-meta">XOF</div>
+    </div>
+  </div>
+  <div class="col-12 col-md-6 col-xl-3">
+    <div class="stat-card stat-card-green">
+      <div class="stat-label">Dépenses</div>
+      <div class="stat-value">{{ '%.2f'|format(metrics.total_expenses) }}</div>
+      <div class="stat-meta">XOF</div>
+    </div>
+  </div>
+  <div class="col-12 col-md-6 col-xl-3">
+    <div class="stat-card stat-card-purple">
+      <div class="stat-label">Marge nette</div>
+      <div class="stat-value">{{ '%.2f'|format(metrics.net_margin) }}</div>
+      <div class="stat-meta">Résultat</div>
+    </div>
+  </div>
+  <div class="col-12 col-md-6 col-xl-3">
+    <div class="stat-card stat-card-gold">
+      <div class="stat-label">Factures</div>
+      <div class="stat-value">{{ metrics.invoices }}</div>
+      <div class="stat-meta">{{ metrics.paid_invoices }} payées</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-xl-8">
+    <div class="section-card">
+      <div class="section-header d-flex justify-content-between align-items-center">
+        <h4>Recent accounting entries</h4>
+        <a href="{{ url_for('journal_entries') }}" class="link-btn">View all</a>
+      </div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <thead>
+            <tr>
+              <th>Reference</th>
+              <th>Journal</th>
+              <th>Status</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for entry in recent_entries %}
+              <tr>
+                <td>{{ entry.reference }}</td>
+                <td>{{ entry.journal.name }}</td>
+                <td><span class="status-badge status-{{ entry.status }}">{{ entry.status }}</span></td>
+                <td>{{ entry.entry_date }}</td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="4" class="text-muted text-center py-3">No entries yet</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="section-card">
+      <div class="section-header d-flex justify-content-between align-items-center">
+        <h4>Quick actions</h4>
+      </div>
+      <div class="quick-actions mt-3">
+        <a class="action-item" href="{{ url_for('customers') }}">
+          <span class="action-icon">👥</span>
+          <span>
+            <strong>{{ metrics.customers }}</strong>
+            <small>Customers</small>
+          </span>
+        </a>
+        <a class="action-item" href="{{ url_for('suppliers') }}">
+          <span class="action-icon">🏭</span>
+          <span>
+            <strong>{{ metrics.suppliers }}</strong>
+            <small>Suppliers</small>
+          </span>
+        </a>
+        <a class="action-item" href="{{ url_for('banking') }}">
+          <span class="action-icon">🏦</span>
+          <span>
+            <strong>{{ '%.2f'|format(metrics.bank_balance) }}</strong>
+            <small>Bank balance</small>
+          </span>
+        </a>
+        <a class="action-item" href="{{ url_for('invoices') }}">
+          <span class="action-icon">🧾</span>
+          <span>
+            <strong>{{ metrics.draft_invoices }}</strong>
+            <small>Draft invoices</small>
+          </span>
+        </a>
+        <a class="action-item" href="{{ url_for('accounts') }}">
+          <span class="action-icon">📘</span>
+          <span>
+            <strong>{{ metrics.accounts }}</strong>
+            <small>Accounts</small>
+          </span>
+        </a>
+      </div>
+    </div>
+  </div>
+  </div>
+
+<div class="row g-4 mt-4">
+  <div class="col-lg-8">
+    <div class="section-card">
+      <div class="section-header d-flex justify-content-between align-items-center">
+        <h4>Revenue vs Expenses (last 12 months)</h4>
+      </div>
+      <div class="d-flex justify-content-between align-items-center">
+          <div></div>
+          <div class="d-flex gap-2">
+            <button id="downloadRevenue" class="btn btn-outline-primary btn-sm">Download PNG</button>
+          </div>
+        </div>
+        <div class="table-wrap mt-3">
+        <canvas id="revenueChart" height="120"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="section-card">
+      <div class="section-header d-flex justify-content-between align-items-center">
+        <h4>Invoice status</h4>
+        <div><button id="downloadInvoices" class="btn btn-outline-primary btn-sm">Download PNG</button></div>
+      </div>
+      <div class="table-wrap mt-3 text-center">
+        <canvas id="invoicesChart" height="220"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  if (window.__ohadaDashboardLoaded) return;
+  window.__ohadaDashboardLoaded = true;
+
+  const fullscreenToggle = document.getElementById('dashboardFullscreenToggle');
+  const focusToggle = document.getElementById('dashboardFocusToggle');
+
+  function updateFullscreenButtonState() {
+    if (!fullscreenToggle) return;
+    fullscreenToggle.textContent = document.fullscreenElement ? 'Quitter plein écran' : 'Plein écran';
+  }
+
+  function setFocusMode(active) {
+    document.body.classList.toggle('dashboard-focus-mode', active);
+    if (focusToggle) {
+      focusToggle.textContent = active ? 'Quitter focus' : 'Mode focus';
+      focusToggle.classList.toggle('btn-primary', !active);
+      focusToggle.classList.toggle('btn-outline-primary', active);
+    }
+  }
+
+  if (fullscreenToggle) {
+    fullscreenToggle.addEventListener('click', async () => {
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        } else {
+          await document.exitFullscreen();
+        }
+      } catch (error) {
+        console.error('Fullscreen toggle failed', error);
+      }
+    });
+
+    document.addEventListener('fullscreenchange', updateFullscreenButtonState);
+    updateFullscreenButtonState();
+  }
+
+  if (focusToggle) {
+    focusToggle.addEventListener('click', () => {
+      const isActive = document.body.classList.contains('dashboard-focus-mode');
+      setFocusMode(!isActive);
+    });
+  }
+
+  async function loadCharts() {
+    const resp = await fetch('/api/charts/revenue');
+    if (!resp.ok) return;
+    const data = await resp.json();
+
+    const revenueCanvas = document.getElementById('revenueChart');
+    if (revenueCanvas) {
+      const ctx = revenueCanvas.getContext('2d');
+      new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: data.labels,
+          datasets: [
+            { label: 'Revenue', data: data.revenue, borderColor: '#2d67f6', backgroundColor: 'rgba(45,103,246,0.08)', tension: 0.3, fill: true },
+            { label: 'Expenses', data: data.expenses, borderColor: '#1faa79', backgroundColor: 'rgba(31,170,121,0.08)', tension: 0.3, fill: true }
+          ]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { position: 'top' } },
+          scales: { x: { grid: { display: false } }, y: { ticks: { beginAtZero: true } } }
+        }
+      });
+    }
+
+    const invResp = await fetch('/api/charts/invoices');
+    const invData = await invResp.json();
+    const invoiceCanvas = document.getElementById('invoicesChart');
+    if (invoiceCanvas) {
+      const invCtx = invoiceCanvas.getContext('2d');
+      const labels = Object.keys(invData);
+      const values = Object.values(invData);
+      new Chart(invCtx, {
+        type: 'doughnut',
+        data: { labels: labels, datasets: [{ data: values, backgroundColor: ['#2d67f6','#1faa79','#f59e0b','#ef4444'] }] },
+        options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
+      });
+    }
+  }
+
+  loadCharts().catch(err => console.error('Error loading charts', err));
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const revenueButton = document.getElementById('downloadRevenue');
+    const invoicesButton = document.getElementById('downloadInvoices');
+
+    if (revenueButton) {
+      revenueButton.addEventListener('click', () => {
+        const canvas = document.getElementById('revenueChart');
+        if (!canvas) return;
+        const url = canvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'revenue.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      });
+    }
+
+    if (invoicesButton) {
+      invoicesButton.addEventListener('click', () => {
+        const canvas = document.getElementById('invoicesChart');
+        if (!canvas) return;
+        const url = canvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'invoices.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      });
+    }
+  });
+})();
+</script>
+{% endblock %}
+{% endblock %}

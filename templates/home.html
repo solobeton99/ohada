@@ -1,0 +1,274 @@
+{% extends 'base.html' %}
+{% block title %}Accueil{% endblock %}
+{% block content %}
+<section class="hero-shell">
+  <div class="hero-panel">
+    <div class="row align-items-center g-5 py-5">
+      <div class="col-lg-7">
+        <span class="badge badge-hero mb-3">OHADA / SYSCOHADA</span>
+        <h1 class="hero-title">Le système de gestion financière pour les entreprises africaines.</h1>
+        <p class="hero-subtitle">Mettez fin au chaos financier. Gérez la comptabilité, les factures clients, les règlements fournisseurs, le rapprochement bancaire et les clôtures à partir d’une plateforme premium pensée pour les entreprises africaines.</p>
+        <div class="d-flex flex-wrap gap-3 mt-4">
+          <a class="btn btn-primary btn-lg" href="{{ url_for('login') }}">Utiliser la démo</a>
+          <a class="btn btn-outline-primary btn-lg" href="{{ url_for('pricing') }}">Voir les tarifs</a>
+        </div>
+        <div class="social-proof mt-4">
+          <span>Approuvé par des équipes financières modernes</span>
+          <div class="trust-row mt-3">
+            <span>Abidjan</span>
+            <span>Yamoussoukro</span>
+            <span>Douala</span>
+            <span>Lagos</span>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-5">
+        <div class="dashboard-preview">
+          <div class="preview-topbar">
+            <span></span><span></span><span></span>
+          </div>
+          <div class="demo-tag">Données illustratives</div>
+          <div class="preview-kpis">
+            <div class="mini-card"><strong>₣ 1,2M</strong><small>Trésorerie</small></div>
+            <div class="mini-card success"><strong>96%</strong><small>Encaissement</small></div>
+          </div>
+          <div class="preview-chart">
+            <div class="bars">
+              <span style="height: 35%"></span>
+              <span style="height: 55%"></span>
+              <span style="height: 48%"></span>
+              <span style="height: 72%"></span>
+              <span style="height: 90%"></span>
+              <span style="height: 80%"></span>
+              <span style="height: 100%"></span>
+            </div>
+          </div>
+          <div class="preview-list">
+            <div class="line-row"><span>Revenus</span><strong>+24,8%</strong></div>
+            <div class="line-row"><span>Dépenses</span><strong>-8,4%</strong></div>
+            <div class="line-row"><span>Factures payées</span><strong>142</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="trust-bar">
+  <div class="trust-bar-inner">
+    <span>Confiance des équipes à croissance rapide</span>
+    <div class="logo-strip">
+      <div class="company-logo logo-africa">AFRICA</div>
+      <div class="company-logo logo-nexa">NEXA</div>
+      <div class="company-logo logo-crown">CROWN</div>
+      <div class="company-logo logo-voyage">VOYAGE</div>
+      <div class="company-logo logo-orbit">ORBIT</div>
+      <div class="company-logo logo-pivot">PIVOT</div>
+    </div>
+  </div>
+</section>
+
+<section class="stats-strip">
+  <div class="stat-box">
+    <strong>2,4x</strong>
+    <span>Clôture mensuelle plus rapide</span>
+  </div>
+  <div class="stat-box">
+    <strong>94%</strong>
+    <span>Visibilité des paiements</span>
+  </div>
+  <div class="stat-box">
+    <strong>24/7</strong>
+    <span>Suivi de trésorerie</span>
+  </div>
+  <div class="stat-box">
+    <strong>OHADA</strong>
+    <span>Processus conformes</span>
+  </div>
+</section>
+
+<section class="feature-section">
+  <div class="section-heading text-center mb-5">
+    <span class="eyebrow">Pourquoi les équipes basculent</span>
+    <h2>Un contrôle financier sans le chaos des feuilles de calcul.</h2>
+  </div>
+  <div class="row g-4">
+    <div class="col-md-6 col-xl-3">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2-6 4 12 2-6h5"/></svg>
+        </div>
+        <h4>Reporting en temps réel</h4>
+        <p>Suivez trésorerie, revenus et dépenses dans une vue unique conçue pour la clôture mensuelle et les décisions de direction.</p>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h9l3 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M9 2v4h6V2"/><path d="M8 12h8M8 16h8"/></svg>
+        </div>
+        <h4>Facturation plus rentable</h4>
+        <p>Créez, suivez et relancez les factures avec des workflows plus propres pour améliorer les encaissements.</p>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4.5"/><path d="M4 18h16"/><path d="M7 18v-4h10v4"/><path d="M8 12h8"/></svg>
+        </div>
+        <h4>Rapprochement bancaire</h4>
+        <p>Surveillez chaque compte, rapprochez les mouvements et gardez la trésorerie prête à être décidée.</p>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/><path d="M7 8h10"/><path d="M7 16h7"/><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></svg>
+        </div>
+        <h4>Données auditables</h4>
+        <p>Chaque écriture, mouvement client et étape de clôture reste traçable et conforme aux exigences de contrôle.</p>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-4">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18V6"/><path d="M11 18V9"/><path d="M17 18v-5"/><path d="M3 18h18"/></svg>
+        </div>
+        <h4>Data Science &amp; IA</h4>
+        <p>Analysez les performances, détectez les tendances, anticipez les écarts et transformez vos données comptables en décisions stratégiques.</p>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-4">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/><path d="M10 10h4v4h-4z"/><path d="M3 12h2M19 12h2M12 3v2M12 19v2"/></svg>
+        </div>
+        <h4>Prédiction &amp; pilotage</h4>
+        <p>Surveillez les indicateurs clés, mesurez le cash-flow, et profitez d’analyses de tendance pour piloter la croissance sereinement.</p>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-4">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18"/><path d="M3 12h18"/><circle cx="12" cy="12" r="7"/></svg>
+        </div>
+        <h4>Analyse de données métier</h4>
+        <p>Importez vos fichiers, extrait les signaux, puis obtenez des insights utiles pour la finance, les achats et la direction.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="split-section">
+  <div class="row g-5 align-items-center">
+    <div class="col-lg-6">
+      <div class="section-card feature-panel">
+        <span class="eyebrow">Conçu pour les opérationnels</span>
+        <h3>Alignez finance, vente et opérations.</h3>
+        <ul class="check-list">
+          <li>Gestion du cycle clients et fournisseurs</li>
+          <li>Validation automatique des écritures</li>
+          <li>Visibilité multi-entreprises et structure comptable</li>
+          <li>Tableaux de bord exécutifs orientés décision</li>
+        </ul>
+      </div>
+    </div>
+    <div class="col-lg-6">
+      <div class="compact-dashboard">
+        <div class="compact-header">
+          <span>Dashboard trésorerie</span>
+          <span class="pill-positive">+11,6%</span>
+        </div>
+        <div class="compact-row">
+          <div>
+            <small>Créances</small>
+            <strong>₣ 845 600</strong>
+          </div>
+          <div class="delta up">↑ 12,1%</div>
+        </div>
+        <div class="compact-row">
+          <div>
+            <small>Dettes</small>
+            <strong>₣ 412 200</strong>
+          </div>
+          <div class="delta down">↓ 4,2%</div>
+        </div>
+        <div class="compact-row">
+          <div>
+            <small>Trésorerie nette</small>
+            <strong>₣ 433 400</strong>
+          </div>
+          <div class="delta up">Saine</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="testimonials">
+  <div class="section-heading text-center mb-5">
+    <span class="eyebrow">Preuves</span>
+    <h2>Les dirigeants financiers avancent plus vite avec le bon système.</h2>
+  </div>
+  <div class="row g-4">
+    <div class="col-lg-4">
+      <blockquote class="quote-card">
+        “C’est le premier système que notre équipe aime utiliser. La facturation et la visibilité du cash sont maintenant en temps réel.”
+        <footer>— Claudia, Directrice Financière</footer>
+      </blockquote>
+    </div>
+    <div class="col-lg-4">
+      <blockquote class="quote-card">
+        “Le design est premium, mais le vrai gain est la clarté sur les encaissements et le contrôle des dépenses.”
+        <footer>— Patrice, Directeur Général</footer>
+      </blockquote>
+    </div>
+    <div class="col-lg-4">
+      <blockquote class="quote-card">
+        “Le dashboard nous donne un vrai récit exécutif pour le comité de gestion en moins de 10 minutes.”
+        <footer>— Solange, Responsable Finance</footer>
+      </blockquote>
+    </div>
+  </div>
+</section>
+
+<section class="compare-snippet">
+  <div class="section-heading text-center mb-4">
+    <span class="eyebrow">Comparatif</span>
+    <h2>Excel et les outils génériques créent du friction. Nous créons du contrôle.</h2>
+  </div>
+  <div class="row g-4">
+    <div class="col-md-4">
+      <div class="mini-comparison-card danger">
+        <h4>Excel</h4>
+        <p>Manuel, fragile, sujet aux erreurs et difficile à exploiter pour le reporting de direction.</p>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="mini-comparison-card warn">
+        <h4>Outils génériques</h4>
+        <p>Beaucoup de modèles, mais souvent peu adaptés à la réalité opérationnelle africaine.</p>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="mini-comparison-card success">
+        <h4>OHADA360.com</h4>
+        <p>Flux premium, meilleure visibilité, plus de confiance sur la trésorerie et un contrôle accru.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="cta-section">
+  <div class="cta-box">
+    <div>
+      <span class="eyebrow">Prêt à aller plus vite ?</span>
+      <h3>Lancez votre pile finance en quelques minutes, pas en plusieurs mois.</h3>
+    </div>
+    <div class="cta-actions">
+      <a class="btn btn-primary btn-lg" href="{{ url_for('register') }}">Créer un compte</a>
+      <a class="btn btn-outline-light btn-lg" href="{{ url_for('login') }}">Utiliser la démo</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

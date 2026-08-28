@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block title %}Fournisseurs{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Achats</span>
+    <h2 class="page-title mb-0">Fournisseurs</h2>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('add_supplier') }}">+ Ajouter un fournisseur</a>
+</div>
+
+<div class="section-card mb-3">
+  <form method="get" class="row g-2 align-items-center">
+    <div class="col-md-6">
+      <input type="search" class="form-control" name="q" placeholder="Rechercher par nom, contact ou email" value="{{ q or '' }}">
+    </div>
+    <div class="col-auto">
+      <button class="btn btn-outline-primary">Rechercher</button>
+    </div>
+  </form>
+</div>
+
+<div class="section-card">
+  <div class="section-header d-flex justify-content-between align-items-center">
+    <h4>Liste des fournisseurs</h4>
+    <span class="muted-pill">{{ suppliers|length }} au total</span>
+  </div>
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead>
+        <tr>
+          <th>Nom</th>
+          <th>Contact</th>
+          <th>Email</th>
+          <th>Téléphone</th>
+          <th>Adresse</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for supplier in suppliers %}
+          <tr>
+            <td>
+              <div class="entity-cell">
+                <span class="avatar-badge avatar-alt">{{ supplier.name[0] | upper }}</span>
+                <span>{{ supplier.name }}</span>
+              </div>
+            </td>
+            <td>{{ supplier.contact_person or '-' }}</td>
+            <td>{{ supplier.email or '-' }}</td>
+            <td>{{ supplier.phone or '-' }}</td>
+            <td>{{ supplier.address or '-' }}</td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="5" class="text-muted text-center py-4">Aucun fournisseur pour le moment</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

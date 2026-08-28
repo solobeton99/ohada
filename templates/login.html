@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}Login{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-6">
+    <div class="card shadow-sm">
+      <div class="card-body p-4">
+        <h2 class="mb-3">Login</h2>
+        {% if config.DEBUG %}
+        <div class="mb-4">
+          <div class="d-grid gap-2">
+            <a href="{{ url_for('dev_login', role='admin') }}" class="btn btn-outline-dark">Connexion rapide : Admin</a>
+            <a href="{{ url_for('dev_login', role='demo') }}" class="btn btn-outline-primary">Connexion rapide : Démo</a>
+            <a href="{{ url_for('dev_login', role='readonly') }}" class="btn btn-outline-secondary">Connexion rapide : Démo lecture seule</a>
+          </div>
+          <small class="text-muted d-block mt-2">Admin : admin@ohada.local / admin123 · Démo : demo@ohada.local / demo123 · Lecture seule : demo.readonly@ohada.local / readonly123</small>
+        </div>
+        {% endif %}
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token else '' }}">
+          <div class="mb-3">
+            <label for="email" class="form-label">Email</label>
+            <input type="email" class="form-control" id="email" name="email" required>
+          </div>
+          <div class="mb-3">
+            <label for="password" class="form-label">Password</label>
+            <input type="password" class="form-control" id="password" name="password" required>
+          </div>
+          <button type="submit" class="btn btn-primary w-100">Login</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

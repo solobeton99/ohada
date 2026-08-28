@@ -1,0 +1,7 @@
+date,customer,region,product,revenue,expense,profit
+2024-01-01,Alice,Abidjan,Phone,200000,120000,80000
+2024-02-01,BOB,Yamoussoukro,Laptop,350000,220000,130000
+2024-03-01,Alice,Abidjan,Phone,260000,150000,110000
+2024-04-01,Claire,San Pedro,Tablet,420000,250000,170000
+2024-05-01,BOB,Yamoussoukro,Laptop,470000,260000,210000
+2024-06-01,Alice,Abidjan,Phone,500000,280000,220000

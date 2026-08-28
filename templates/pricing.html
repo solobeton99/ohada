@@ -1,0 +1,103 @@
+{% extends 'base.html' %}
+{% block title %}Pricing{% endblock %}
+{% block content %}
+<section class="pricing-hero">
+  <div class="section-heading text-center mb-5">
+    <span class="eyebrow">Tarifs clairs</span>
+    <h2>Choisissez le niveau qui correspond à votre croissance, sans friction.</h2>
+  </div>
+
+  <div class="row g-4 justify-content-center align-items-stretch">
+    <div class="col-lg-4">
+      <div class="pricing-card">
+        <div class="plan-tag">Free</div>
+        <h3>0<span>FCFA</span></h3>
+        <p>Parfait pour tester la plateforme et gérer jusqu’à 25 transactions.</p>
+        <ul>
+          <li>Jusqu’à 25 transactions</li>
+          <li>1 société active</li>
+          <li>Dashboard de base</li>
+          <li>Support communautaire</li>
+        </ul>
+        <a class="btn btn-outline-primary w-100" href="{{ url_for('login') }}">Essayer</a>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="pricing-card featured-plan">
+        <div class="plan-tag">Standard</div>
+        <h3>5 000<span>FCFA / mois</span></h3>
+        <p>Pour les PME qui souhaitent piloter leurs finances, factures et opérations de façon fiable.</p>
+        <ul>
+          <li>Sociétés illimitées</li>
+          <li>Clients, fournisseurs, factures</li>
+          <li>Banque & rapprochement</li>
+          <li>Rapports et suivi financier</li>
+        </ul>
+        <div class="billing-note">Ou 39 000 FCFA / an</div>
+        <a class="btn btn-primary w-100" href="{{ url_for('login') }}">Choisir Standard</a>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="pricing-card">
+        <div class="plan-tag">Premium</div>
+        <h3>12 000<span>FCFA / mois</span></h3>
+        <p>Pour les groupes qui veulent de l’excellence, la multi-entreprise et un accompagnement premium.</p>
+        <ul>
+          <li>Multi-entreprises</li>
+          <li>Contrôles avancés & reporting</li>
+          <li>Data Science & IA / analytics avancés</li>
+          <li>Support dédié</li>
+          <li>Workflow de direction & audit</li>
+        </ul>
+        <div class="billing-note">Ou 96 000 FCFA / an</div>
+        <a class="btn btn-outline-primary w-100" href="{{ url_for('login') }}">Découvrir Premium</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="faq-section">
+  <div class="section-heading text-center mb-5">
+    <span class="eyebrow">FAQ</span>
+    <h2>Tout ce qu’il faut savoir avant de passer à l’étape supérieure.</h2>
+  </div>
+
+  <div class="row justify-content-center">
+    <div class="col-xl-8">
+      <div class="faq-list">
+        <div class="faq-item">
+          <h4>Le plan Free est-il vraiment utile ?</h4>
+          <p>Oui. Il couvre jusqu’à 25 transactions, ce qui est suffisant pour tester les flux, voir le tableau de bord et valider votre usage avant de passer au plan Standard.</p>
+        </div>
+        <div class="faq-item">
+          <h4>Le tarif Standard est-il en FCFA ?</h4>
+          <p>Oui. Le plan Standard est à 5 000 FCFA par mois, ou 39 000 FCFA par an si vous souhaitez économiser sur le long terme.</p>
+        </div>
+        <div class="faq-item">
+          <h4>Peut-on utiliser un compte de démonstration ?</h4>
+          <p>Oui. Un compte de démonstration lecture seule est disponible pour tester le produit sans modifier les données.</p>
+        </div>
+        <div class="faq-item">
+          <h4>La plateforme est-elle adaptée à l’OHADA ?</h4>
+          <p>Oui. La structure est pensée pour les besoins comptables et de contrôle d’entreprises africaines, avec un cadre de gestion adapté à l’environnement OHADA / SYSCOHADA.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="cta-section">
+  <div class="cta-box">
+    <div>
+      <span class="eyebrow">Prêt à passer au niveau supérieur ?</span>
+      <h3>Créez du contrôle financier sans friction.</h3>
+    </div>
+    <div class="cta-actions">
+      <a class="btn btn-primary btn-lg" href="{{ url_for('login') }}">Accéder au compte demo</a>
+      <a class="btn btn-outline-light btn-lg" href="{{ url_for('pricing') }}">Voir les tarifs</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

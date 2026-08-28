@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}Accepter l'invitation{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Invitation</span>
+    <h2 class="page-title mb-0">Accepter l'invitation</h2>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="card-body">
+    <p>Vous avez été invité(e) par <strong>{{ invitation.company.name }}</strong> en tant que <strong>{{ invitation.role }}</strong> pour l'adresse <strong>{{ invitation.email }}</strong>.</p>
+
+    {% if existing_user %}
+      <p>Un compte existe déjà pour cette adresse e-mail. Veuillez vous connecter pour accepter l'invitation.</p>
+      <a class="btn btn-primary" href="{{ url_for('login', next=url_for('invite_accept', token=invitation.token)) }}">Se connecter</a>
+    {% else %}
+      <p>Vous n'avez pas encore de compte. Créez un compte pour accepter automatiquement l'invitation.</p>
+      <a class="btn btn-primary" href="{{ url_for('register') }}?invite_token={{ invitation.token }}">Créer un compte et accepter l'invitation</a>
+    {% endif %}
+
+    <hr>
+    <p class="text-muted">Si vous pensez ne pas avoir demandé cette invitation, ignorez ce message ou contactez l'administrateur de la société.</p>
+  </div>
+</div>
+{% endblock %}

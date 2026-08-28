@@ -1,0 +1,115 @@
+{% extends 'base.html' %}
+
+{% block title %}Paramétrage SaaS premium{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-12">
+    <div class="section-card">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+        <div>
+          <p class="eyebrow mb-1">Administration</p>
+          <h1 class="mb-0">Paramétrage du SaaS</h1>
+        </div>
+      </div>
+
+      <form method="post">
+        <div class="row g-4">
+          <div class="col-12">
+            <h3 class="mb-3">Plans d'abonnement</h3>
+          </div>
+
+          {% for plan in plans %}
+          <div class="col-md-6 col-xl-4">
+            <div class="card border-0 shadow-sm h-100">
+              <div class="card-body">
+                <div class="form-check form-switch mb-3">
+                  <input class="form-check-input" type="checkbox" name="plan_default_{{ plan.id }}" {% if plan.is_default %}checked{% endif %}>
+                  <label class="form-check-label">Définir comme plan par défaut</label>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label">Nom interne</label>
+                  <input class="form-control" type="text" name="plan_name_{{ plan.id }}" value="{{ plan.name }}" required>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label">Libellé affiché</label>
+                  <input class="form-control" type="text" name="plan_display_name_{{ plan.id }}" value="{{ plan.display_name or plan.name }}">
+                </div>
+
+                <div class="row g-2">
+                  <div class="col-6">
+                    <label class="form-label">Mensuel (FCFA)</label>
+                    <input class="form-control" type="number" step="100" min="0" name="plan_price_monthly_{{ plan.id }}" value="{{ plan.price_monthly }}">
+                  </div>
+                  <div class="col-6">
+                    <label class="form-label">Annuel (FCFA)</label>
+                    <input class="form-control" type="number" step="100" min="0" name="plan_price_yearly_{{ plan.id }}" value="{{ plan.price_yearly }}">
+                  </div>
+                </div>
+
+                <div class="mt-3">
+                  <label class="form-label">Nombre de sociétés</label>
+                  <input class="form-control" type="number" min="1" name="plan_max_companies_{{ plan.id }}" value="{{ plan.max_companies }}">
+                </div>
+
+                <div class="mt-3">
+                  <label class="form-label">Modules inclus</label>
+                  <div class="d-flex flex-column gap-2 mt-2">
+                    {% set modules = plan.modules_json | from_json if plan.modules_json else ['accounting', 'dashboard'] %}
+                    {% for module in ['accounting','dashboard','reports','banking','invoices','customers','suppliers','analytics','ai','multi_company','api'] %}
+                    <label class="form-check">
+                      <input class="form-check-input" type="checkbox" name="plan_modules_{{ plan.id }}" value="{{ module }}" {% if module in modules %}checked{% endif %}>
+                      <span>{{ module }}</span>
+                    </label>
+                    {% endfor %}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+
+          <div class="col-12 mt-4">
+            <h3 class="mb-3">Configuration SMTP et OpenAI</h3>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label">SMTP host</label>
+            <input class="form-control" type="text" name="smtp_host" value="{{ settings.smtp_host }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Port SMTP</label>
+            <input class="form-control" type="text" name="smtp_port" value="{{ settings.smtp_port }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Email expéditeur</label>
+            <input class="form-control" type="email" name="smtp_from_email" value="{{ settings.smtp_from_email }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">SMTP utilisateur</label>
+            <input class="form-control" type="text" name="smtp_username" value="{{ settings.smtp_username }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">SMTP mot de passe</label>
+            <input class="form-control" type="password" name="smtp_password" value="{{ settings.smtp_password }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">OpenAI API key</label>
+            <input class="form-control" type="password" name="openai_api_key" value="{{ settings.openai_api_key }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Modèle OpenAI</label>
+            <input class="form-control" type="text" name="openai_model" value="{{ settings.openai_model }}">
+          </div>
+
+          <div class="col-12 mt-3">
+            <button class="btn btn-primary" type="submit">Enregistrer les réglages</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

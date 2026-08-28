@@ -1,0 +1,132 @@
+{% extends 'base.html' %}
+{% block title %}Équipe{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Administration</span>
+    <h2 class="page-title mb-0">Équipe</h2>
+  </div>
+</div>
+
+<div class="section-card mb-4">
+  <div class="section-header d-flex justify-content-between align-items-center">
+    <h4>Membres de la société</h4>
+    <span class="muted-pill">{{ members|length }} au total</span>
+  </div>
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead>
+        <tr>
+          <th>Nom</th>
+          <th>Email</th>
+          <th>Rôle</th>
+          <th>Depuis</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in members %}
+          <tr>
+            <td>{{ m.user.name if m.user else '—' }}</td>
+            <td>{{ m.user.email if m.user else '—' }}</td>
+            <td><span class="status-badge">{{ m.role }}</span>{% if not m.is_active %} <small class="text-muted">(en attente)</small>{% endif %}</td>
+            <td>{{ m.created_at.date() if m.created_at else '-' }}</td>
+            <td>
+              {% if m.user_id != current_user.id %}
+                {% if not m.is_active %}
+                  <form method="post" action="{{ url_for('approve_member', membership_id=m.id) }}" style="display:inline">
+                    <button class="btn btn-sm btn-success">Approuver</button>
+                  </form>
+                {% endif %}
+                <form method="post" action="{{ url_for('remove_member', membership_id=m.id) }}" style="display:inline" onsubmit="return confirm('Confirmer la suppression du membre ?');">
+                  <button class="btn btn-sm btn-danger">Retirer</button>
+                </form>
+                <form method="post" action="{{ url_for('change_member_role', membership_id=m.id) }}" style="display:inline">
+                  <select name="role" class="form-select form-select-sm d-inline-block" style="width:auto;display:inline-block;margin-left:8px;">
+                    <option value="member" {% if m.role=='member' %}selected{% endif %}>Membre</option>
+                    <option value="readonly" {% if m.role=='readonly' %}selected{% endif %}>Lecture seule</option>
+                    <option value="admin" {% if m.role=='admin' %}selected{% endif %}>Administrateur</option>
+                  </select>
+                  <button class="btn btn-sm btn-outline-primary">Changer</button>
+                </form>
+              {% else %}
+                <em>Vous</em>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="text-muted text-center py-4">Aucun membre pour le moment</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="section-header d-flex justify-content-between align-items-center">
+    <h4>Inviter un collègue</h4>
+  </div>
+  <div class="card-body py-3">
+    <form method="post" action="{{ url_for('invite_member') }}" class="row g-3 align-items-end">
+      <input type="hidden" name="company_id" value="{{ company.id }}">
+      <div class="col-md-6">
+        <label class="form-label">Email</label>
+        <input class="form-control" name="email" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Rôle</label>
+        <select class="form-select" name="role">
+          <option value="member">Membre</option>
+          <option value="readonly">Lecture seule</option>
+          <option value="admin">Administrateur</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <button class="btn btn-primary">Inviter</button>
+      </div>
+    </form>
+    <small class="text-muted">Les invitations expirent dans 7 jours. Si aucun e-mail n'est configuré, le lien d'invitation sera affiché ici après la création.</small>
+  </div>
+</div>
+
+<div class="section-card mt-4">
+  <div class="section-header d-flex justify-content-between align-items-center">
+    <h4>Invitations en attente</h4>
+  </div>
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead>
+        <tr>
+          <th>Email</th>
+          <th>Rôle</th>
+          <th>Invité le</th>
+          <th>Statut</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inv in invitations %}
+          <tr>
+            <td>{{ inv.email }}</td>
+            <td>{{ inv.role }}</td>
+            <td>{{ inv.invited_at.date() if inv.invited_at else '-' }}</td>
+            <td><span class="status-badge">{{ inv.status }}</span></td>
+            <td>
+              {% if inv.status == 'pending' %}
+                <form method="post" action="{{ url_for('cancel_invitation', inv_id=inv.id) }}" style="display:inline" onsubmit="return confirm('Annuler cette invitation ?');">
+                  <button class="btn btn-sm btn-outline-danger">Annuler</button>
+                </form>
+              {% else %}
+                <span class="muted-pill">—</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="text-muted text-center py-4">Aucune invitation en attente</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}

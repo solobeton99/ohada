@@ -1,0 +1,83 @@
+{% extends 'base.html' %}
+{% block title %}Entreprise{% endblock %}
+{% block content %}
+<section class="enterprise-hero">
+  <div class="row align-items-center g-5">
+    <div class="col-lg-7">
+      <span class="eyebrow">Opérations financières de niveau entreprise</span>
+      <h1 class="enterprise-title">Une couche de contrôle premium pour les structures multi-entreprises.</h1>
+      <p class="enterprise-subtitle">Coordonnez groupes, filiales, flux bancaires et reporting de direction avec un système de gestion unique, propre, rapide et fiable.</p>
+      <div class="d-flex flex-wrap gap-3 mt-4">
+        <a class="btn btn-primary btn-lg" href="{{ url_for('login') }}">Ouvrir la démo</a>
+        <a class="btn btn-outline-primary btn-lg" href="{{ url_for('pricing') }}">Voir les tarifs</a>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="enterprise-card">
+        <div class="mini-panel">
+          <span>KPI groupe</span>
+          <strong>+21,4%</strong>
+        </div>
+        <div class="mini-panel dark">
+          <span>Créances</span>
+          <strong>₣ 3,4M</strong>
+        </div>
+        <div class="mini-panel dark">
+          <span>Couverture de trésorerie</span>
+          <strong>14,2 mois</strong>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="feature-section">
+  <div class="section-heading text-center mb-5">
+    <span class="eyebrow">Pour la montée en puissance</span>
+    <h2>Conçu pour les responsables d’exploitation, CFO et groupes en croissance.</h2>
+  </div>
+  <div class="row g-4">
+    <div class="col-md-6 col-xl-3">
+      <div class="feature-card">
+        <div class="feature-icon">🌍</div>
+        <h4>Multi-entreprise</h4>
+        <p>Gardez les différentes entités visibles sans perdre le contrôle du paysage financier global.</p>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+      <div class="feature-card">
+        <div class="feature-icon">💬</div>
+        <h4>Reporting de direction</h4>
+        <p>Transformez les données en tableaux synthétiques pour éclairer les décisions de gestion.</p>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+      <div class="feature-card">
+        <div class="feature-icon">🔄</div>
+        <h4>Contrôles évolutifs</h4>
+        <p>Standardisez les workflows sans perdre la flexibilité nécessaire à chaque réalité business.</p>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+      <div class="feature-card">
+        <div class="feature-icon">🛡️</div>
+        <h4>Confiance</h4>
+        <p>Offrez à vos parties prenantes une plateforme fiable pour les décisions quotidiennes et la planification.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="cta-section">
+  <div class="cta-box">
+    <div>
+      <span class="eyebrow">SaaS premium</span>
+      <h3>Une clarté financière qui fait aussi du sens visuellement.</h3>
+    </div>
+    <div class="cta-actions">
+      <a class="btn btn-primary btn-lg" href="{{ url_for('login') }}">Utiliser la démo</a>
+      <a class="btn btn-outline-light btn-lg" href="{{ url_for('compare') }}">Comparatif</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

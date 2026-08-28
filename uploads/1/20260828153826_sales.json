@@ -1,0 +1,1 @@
+[{"date": "2024-01-01", "customer": "Alice", "product": "Phone", "revenue": 220000, "expense": 140000, "profit": 80000}, {"date": "2024-02-01", "customer": "Bob", "product": "Laptop", "revenue": 350000, "expense": 220000, "profit": 130000}, {"date": "2024-03-01", "customer": "Alice", "product": "Phone", "revenue": 280000, "expense": 160000, "profit": 120000}]

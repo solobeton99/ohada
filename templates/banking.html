@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% block title %}Trésorerie{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Trésorerie & banques</span>
+    <h2 class="page-title mb-0">Vue d’ensemble bancaire</h2>
+  </div>
+  <div class="d-flex gap-2 align-items-center">
+    <span class="company-pill">{{ company.name }}</span>
+    <a class="btn btn-primary" href="{{ url_for('add_bank_account') }}">Ajouter un compte bancaire</a>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-12 col-md-4">
+    <div class="stat-card stat-card-blue">
+      <div class="stat-label">Solde total</div>
+      <div class="stat-value">{{ '%.2f'|format(total_balance) }}</div>
+      <div class="stat-meta">{{ company.currency }}</div>
+    </div>
+  </div>
+  <div class="col-12 col-md-4">
+    <div class="stat-card stat-card-green">
+      <div class="stat-label">Comptes</div>
+      <div class="stat-value">{{ bank_accounts|length }}</div>
+      <div class="stat-meta">Comptes bancaires actifs</div>
+    </div>
+  </div>
+  <div class="col-12 col-md-4">
+    <div class="stat-card stat-card-purple">
+      <div class="stat-label">Rapprochés</div>
+      <div class="stat-value">{{ reconciled_accounts }}</div>
+      <div class="stat-meta">Comptes rapprochés récemment</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-7">
+    <div class="section-card">
+      <div class="section-header d-flex justify-content-between align-items-center">
+        <h4>Comptes bancaires</h4>
+      </div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <thead>
+            <tr>
+              <th>Compte</th>
+              <th>Banque</th>
+              <th>Devise</th>
+              <th>Solde</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for account in bank_accounts %}
+              <tr>
+                <td>
+                  <div class="entity-cell">
+                    <span class="avatar-badge">{{ account.name[:1] | upper }}</span>
+                    <span>
+                      <strong>{{ account.name }}</strong><br>
+                      <small>{{ account.account_number or '—' }}</small>
+                    </span>
+                  </div>
+                </td>
+                <td>{{ account.bank_name or '—' }}</td>
+                <td>{{ account.currency }}</td>
+                <td>{{ '%.2f'|format(account.current_balance or 0.0) }}</td>
+                <td>
+                  {% if account.is_active %}
+                    <span class="status-badge status-posted">Actif</span>
+                  {% else %}
+                    <span class="status-badge status-draft">Inactif</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="5" class="text-center text-muted py-3">Aucun compte bancaire trouvé.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-5">
+    <div class="section-card">
+      <div class="section-header d-flex justify-content-between align-items-center">
+        <h4>Mouvements de trésorerie récents</h4>
+      </div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <thead>
+            <tr>
+              <th>Réf.</th>
+              <th>Type</th>
+              <th>Montant</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for txn in transactions %}
+              <tr>
+                <td>{{ txn.reference or '—' }}</td>
+                <td>
+                  {% if txn.transaction_type == 'credit' %}
+                    <span class="status-badge status-posted">Crédit</span>
+                  {% else %}
+                    <span class="status-badge status-draft">Débit</span>
+                  {% endif %}
+                </td>
+                <td>{{ '%.2f'|format(txn.amount or 0.0) }}</td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="3" class="text-center text-muted py-3">Aucune transaction pour le moment.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

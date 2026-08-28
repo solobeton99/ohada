@@ -1,0 +1,2813 @@
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timedelta
+from io import BytesIO, StringIO
+from pathlib import Path
+import secrets
+
+from flask import Flask, Response, flash, redirect, render_template, request, url_for
+from flask_login import (
+    LoginManager,
+    UserMixin,
+    current_user,
+    login_required,
+    login_user,
+    logout_user,
+)
+from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import func, text
+from werkzeug.security import check_password_hash, generate_password_hash
+
+try:
+    import pandas as pd
+except Exception:  # pragma: no cover
+    pd = None
+
+try:
+    from pypdf import PdfReader
+except Exception:  # pragma: no cover
+    PdfReader = None
+
+basedir = os.path.abspath(os.path.dirname(__file__))
+
+OHADA_COUNTRIES = [
+    "Bénin",
+    "Burkina Faso",
+    "Cameroun",
+    "République centrafricaine",
+    "Tchad",
+    "Comores",
+    "République du Congo",
+    "République démocratique du Congo",
+    "Côte d’Ivoire",
+    "Gabon",
+    "Guinée-Bissau",
+    "Guinée équatoriale",
+    "Mali",
+    "Niger",
+    "Sénégal",
+    "Togo",
+]
+
+
+db = SQLAlchemy()
+login_manager = LoginManager()
+login_manager.login_view = "login"
+
+
+class MembershipPlan(db.Model):
+    __tablename__ = "membership_plans"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(60), nullable=False, unique=True)
+    display_name = db.Column(db.String(80), default="")
+    price_monthly = db.Column(db.Float, default=0.0)
+    price_yearly = db.Column(db.Float, default=0.0)
+    max_companies = db.Column(db.Integer, default=1)
+    modules_json = db.Column(db.Text, default='["accounting", "dashboard"]')
+    is_default = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    users = db.relationship("User", back_populates="membership_plan")
+
+
+class AppSetting(db.Model):
+    __tablename__ = "app_settings"
+
+    id = db.Column(db.Integer, primary_key=True)
+    key = db.Column(db.String(120), unique=True, nullable=False)
+    value = db.Column(db.Text, default="")
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class User(UserMixin, db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    email = db.Column(db.String(160), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    role = db.Column(db.String(40), default="admin")
+    country = db.Column(db.String(60), default="CI")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    membership_plan_id = db.Column(db.Integer, db.ForeignKey("membership_plans.id"), nullable=True, default=None)
+
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=True)
+    company = db.relationship("Company", back_populates="users", foreign_keys=[company_id])
+    memberships = db.relationship("UserCompany", back_populates="user", cascade="all, delete-orphan")
+    membership_plan = db.relationship("MembershipPlan", back_populates="users")
+
+    def set_password(self, raw_password: str) -> None:
+        self.password_hash = generate_password_hash(raw_password)
+
+    def check_password(self, raw_password: str) -> bool:
+        return check_password_hash(self.password_hash, raw_password)
+
+
+class UserCompany(db.Model):
+    __tablename__ = "user_companies"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    role = db.Column(db.String(40), default="admin")
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship("User", back_populates="memberships")
+    company = db.relationship("Company", back_populates="member_links")
+
+    __table_args__ = (db.UniqueConstraint("user_id", "company_id", name="uq_user_company"),)
+
+
+class CompanyInvitation(db.Model):
+    __tablename__ = "company_invitations"
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(160), nullable=False)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    role = db.Column(db.String(40), default="member")
+    invited_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    token = db.Column(db.String(64), unique=True, nullable=False)
+    status = db.Column(db.String(40), default="pending")  # pending/accepted/expired/revoked
+    invited_at = db.Column(db.DateTime, default=datetime.utcnow)
+    expires_at = db.Column(db.DateTime, nullable=True)
+    accepted_at = db.Column(db.DateTime, nullable=True)
+
+    company = db.relationship("Company", backref="invitations")
+
+
+class Company(db.Model):
+    __tablename__ = "companies"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(180), nullable=False)
+    tax_id = db.Column(db.String(80), default="")
+    address = db.Column(db.String(255), default="")
+    currency = db.Column(db.String(10), default="XOF")
+    country = db.Column(db.String(60), default="CI")
+    ohada_version = db.Column(db.String(40), default="SYSCOHADA")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    users = db.relationship("User", back_populates="company", foreign_keys="User.company_id")
+    member_links = db.relationship("UserCompany", back_populates="company", cascade="all, delete-orphan")
+    accounts = db.relationship("Account", back_populates="company", cascade="all, delete-orphan")
+    journals = db.relationship("Journal", back_populates="company", cascade="all, delete-orphan")
+    customers = db.relationship("Customer", back_populates="company", cascade="all, delete-orphan")
+    suppliers = db.relationship("Supplier", back_populates="company", cascade="all, delete-orphan")
+    invoices = db.relationship("Invoice", back_populates="company", cascade="all, delete-orphan")
+    entries = db.relationship("JournalEntry", back_populates="company", cascade="all, delete-orphan")
+    bank_accounts = db.relationship("BankAccount", back_populates="company", cascade="all, delete-orphan")
+    bank_transactions = db.relationship("BankTransaction", back_populates="company", cascade="all, delete-orphan")
+
+
+class Account(db.Model):
+    __tablename__ = "accounts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    account_code = db.Column(db.String(30), nullable=False)
+    account_name = db.Column(db.String(180), nullable=False)
+    account_class = db.Column(db.String(60), nullable=False)
+    account_type = db.Column(db.String(60), nullable=False)
+    parent_account_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), nullable=True)
+    normal_balance = db.Column(db.String(20), default="debit")
+    active = db.Column(db.Boolean, default=True)
+    country = db.Column(db.String(60), default="CI")
+    ohada_version = db.Column(db.String(40), default="SYSCOHADA")
+    description = db.Column(db.Text, default="")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    company = db.relationship("Company", back_populates="accounts")
+    parent_account = db.relationship("Account", remote_side="Account.id", backref="children")
+
+    __table_args__ = (db.UniqueConstraint("company_id", "account_code", name="uq_company_account_code"),)
+
+
+class Journal(db.Model):
+    __tablename__ = "journals"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    code = db.Column(db.String(30), nullable=False)
+    name = db.Column(db.String(120), nullable=False)
+    description = db.Column(db.Text, default="")
+    is_system = db.Column(db.Boolean, default=True)
+
+    company = db.relationship("Company", back_populates="journals")
+
+    __table_args__ = (db.UniqueConstraint("company_id", "code", name="uq_company_journal_code"),)
+
+
+class JournalEntry(db.Model):
+    __tablename__ = "journal_entries"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    journal_id = db.Column(db.Integer, db.ForeignKey("journals.id"), nullable=False)
+    entry_date = db.Column(db.Date, default=datetime.utcnow)
+    reference = db.Column(db.String(80), nullable=False)
+    description = db.Column(db.Text, default="")
+    document_type = db.Column(db.String(80), default="manual")
+    status = db.Column(db.String(20), default="draft")
+    created_by = db.Column(db.String(120), default="system")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    posted_at = db.Column(db.DateTime, nullable=True)
+
+    company = db.relationship("Company", back_populates="entries")
+    journal = db.relationship("Journal")
+    lines = db.relationship("JournalEntryLine", back_populates="entry", cascade="all, delete-orphan")
+
+
+class JournalEntryLine(db.Model):
+    __tablename__ = "journal_entry_lines"
+
+    id = db.Column(db.Integer, primary_key=True)
+    entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=False)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), nullable=False)
+    debit = db.Column(db.Float, default=0.0)
+    credit = db.Column(db.Float, default=0.0)
+    currency = db.Column(db.String(10), default="XOF")
+    exchange_rate = db.Column(db.Float, default=1.0)
+    narration = db.Column(db.Text, default="")
+
+    entry = db.relationship("JournalEntry", back_populates="lines")
+    account = db.relationship("Account")
+
+
+class Customer(db.Model):
+    __tablename__ = "customers"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    name = db.Column(db.String(180), nullable=False)
+    email = db.Column(db.String(180), default="")
+    phone = db.Column(db.String(80), default="")
+    address = db.Column(db.String(255), default="")
+    tax_id = db.Column(db.String(80), default="")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    company = db.relationship("Company", back_populates="customers")
+
+
+class Supplier(db.Model):
+    __tablename__ = "suppliers"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    name = db.Column(db.String(180), nullable=False)
+    contact_person = db.Column(db.String(120), default="")
+    email = db.Column(db.String(180), default="")
+    phone = db.Column(db.String(80), default="")
+    address = db.Column(db.String(255), default="")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    company = db.relationship("Company", back_populates="suppliers")
+
+
+class Product(db.Model):
+    __tablename__ = "products"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    name = db.Column(db.String(180), nullable=False)
+    sku = db.Column(db.String(80), default="")
+    unit_price = db.Column(db.Float, default=0)
+    tax_rate = db.Column(db.Float, default=0)
+    description = db.Column(db.Text, default="")
+
+
+class Invoice(db.Model):
+    __tablename__ = "invoices"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False)
+    invoice_number = db.Column(db.String(80), nullable=False)
+    issue_date = db.Column(db.Date, default=datetime.utcnow)
+    due_date = db.Column(db.Date, default=datetime.utcnow)
+    total_amount = db.Column(db.Float, default=0.0)
+    status = db.Column(db.String(30), default="draft")
+    invoice_type = db.Column(db.String(40), default="invoice")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    company = db.relationship("Company", back_populates="invoices")
+    customer = db.relationship("Customer")
+    items = db.relationship("InvoiceItem", back_populates="invoice", cascade="all, delete-orphan")
+
+
+class InvoiceItem(db.Model):
+    __tablename__ = "invoice_items"
+
+    id = db.Column(db.Integer, primary_key=True)
+    invoice_id = db.Column(db.Integer, db.ForeignKey("invoices.id"), nullable=False)
+    description = db.Column(db.String(220), nullable=False)
+    quantity = db.Column(db.Float, default=1.0)
+    unit_price = db.Column(db.Float, default=0.0)
+    tax_rate = db.Column(db.Float, default=0.0)
+
+    invoice = db.relationship("Invoice", back_populates="items")
+
+
+class Payment(db.Model):
+    __tablename__ = "payments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    invoice_id = db.Column(db.Integer, db.ForeignKey("invoices.id"), nullable=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=True)
+    amount = db.Column(db.Float, default=0.0)
+    payment_date = db.Column(db.Date, default=datetime.utcnow)
+    payment_method = db.Column(db.String(60), default="bank")
+    note = db.Column(db.Text, default="")
+
+
+class BankAccount(db.Model):
+    __tablename__ = "bank_accounts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    name = db.Column(db.String(180), nullable=False)
+    bank_name = db.Column(db.String(180), default="")
+    account_number = db.Column(db.String(80), default="")
+    account_type = db.Column(db.String(40), default="bank")
+    currency = db.Column(db.String(10), default="XOF")
+    opening_balance = db.Column(db.Float, default=0.0)
+    current_balance = db.Column(db.Float, default=0.0)
+    is_active = db.Column(db.Boolean, default=True)
+    last_reconciled_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    company = db.relationship("Company", back_populates="bank_accounts")
+    transactions = db.relationship("BankTransaction", back_populates="bank_account", cascade="all, delete-orphan")
+
+
+class BankTransaction(db.Model):
+    __tablename__ = "bank_transactions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    bank_account_id = db.Column(db.Integer, db.ForeignKey("bank_accounts.id"), nullable=False)
+    transaction_date = db.Column(db.Date, default=datetime.utcnow)
+    reference = db.Column(db.String(80), default="")
+    description = db.Column(db.Text, default="")
+    amount = db.Column(db.Float, default=0.0)
+    transaction_type = db.Column(db.String(20), default="credit")
+    counterparty = db.Column(db.String(180), default="")
+    is_reconciled = db.Column(db.Boolean, default=False)
+    reconciled_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    company = db.relationship("Company", back_populates="bank_transactions")
+    bank_account = db.relationship("BankAccount", back_populates="transactions")
+
+
+class TaxRule(db.Model):
+    __tablename__ = "tax_rules"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    code = db.Column(db.String(40), nullable=False)
+    name = db.Column(db.String(180), nullable=False)
+    rate = db.Column(db.Float, default=0.0)
+    country = db.Column(db.String(60), default="CI")
+    source_reference = db.Column(db.String(220), default="")
+
+
+class DataUpload(db.Model):
+    __tablename__ = "data_uploads"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    original_name = db.Column(db.String(255), nullable=False)
+    saved_name = db.Column(db.String(255), nullable=False)
+    file_type = db.Column(db.String(30), nullable=False)
+    file_size = db.Column(db.Integer, default=0)
+    uploaded_at = db.Column(db.DateTime, default=datetime.utcnow)
+    status = db.Column(db.String(40), default="processed")
+    row_count = db.Column(db.Integer, default=0)
+    column_count = db.Column(db.Integer, default=0)
+    profile_json = db.Column(db.Text, default='{}')
+    insights_json = db.Column(db.Text, default='[]')
+    dashboard_json = db.Column(db.Text, default='{}')
+    forecast_json = db.Column(db.Text, default='{}')
+    summary_json = db.Column(db.Text, default='{}')
+
+    company = db.relationship("Company", backref="data_uploads")
+
+
+def ensure_schema_compatibility() -> None:
+    with db.engine.begin() as conn:
+        user_columns = conn.execute(text("PRAGMA table_info(users)")).fetchall()
+        existing = {row[1] for row in user_columns}
+        if "membership_plan_id" not in existing:
+            conn.execute(text("ALTER TABLE users ADD COLUMN membership_plan_id INTEGER"))
+
+
+def create_app() -> Flask:
+    app = Flask(__name__)
+    app.config["ENV"] = os.getenv("FLASK_ENV", "development")
+    app.config["DEBUG"] = os.getenv("FLASK_DEBUG", "1") == "1" or app.config["ENV"] == "development"
+    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key")
+    app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", f"sqlite:///{os.path.join(basedir, 'ohada_app.db')}")
+    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+    db.init_app(app)
+    login_manager.init_app(app)
+
+    @login_manager.user_loader
+    def load_user(user_id: str):
+        return db.session.get(User, int(user_id))
+
+    app.jinja_env.filters["xof"] = format_currency
+    app.jinja_env.filters["account_class_label"] = account_class_label
+    app.jinja_env.filters["account_type_label"] = account_type_label
+    app.jinja_env.filters["normal_balance_label"] = normal_balance_label
+
+    with app.app_context():
+        db.create_all()
+        ensure_schema_compatibility()
+        seed_data(app)
+
+    return app
+
+
+def get_default_company() -> Company | None:
+    return Company.query.first()
+
+
+def get_default_membership_plan() -> MembershipPlan | None:
+    return MembershipPlan.query.filter_by(is_default=True).first() or MembershipPlan.query.filter_by(name='Free').first()
+
+
+def get_plan_modules(plan: MembershipPlan | None):
+    if not plan:
+        return []
+    try:
+        data = json.loads(plan.modules_json or '[]')
+        if isinstance(data, list):
+            return data
+    except Exception:
+        pass
+    return []
+
+
+def format_currency(value) -> str:
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return "₣0"
+    return f"₣{amount:,.0f}".replace(",", " ")
+
+
+def account_class_label(value):
+    labels = {
+        "asset": "Actif",
+        "liability": "Passif",
+        "equity": "Capitaux propres",
+        "income": "Produit",
+        "expense": "Charge",
+        "cash": "Trésorerie",
+        "bank": "Banques",
+        "receivable": "Créances",
+        "current_asset": "Actif circulant",
+        "current_liability": "Passif circulant",
+    }
+    return labels.get(str(value).lower(), str(value or "").strip() or "-")
+
+
+def account_type_label(value):
+    labels = {
+        "current_asset": "Actif circulant",
+        "bank": "Banque",
+        "receivable": "Créances clients",
+        "current_liability": "Passif circulant",
+        "tax": "TVA",
+        "equity": "Capital",
+        "revenue": "Revenu",
+        "cost_of_sales": "Achats",
+        "operating_expense": "Charges opérationnelles",
+    }
+    return labels.get(str(value).lower(), str(value or "").strip() or "-")
+
+
+def normal_balance_label(value):
+    labels = {"debit": "Débit", "credit": "Crédit"}
+    return labels.get(str(value).lower(), str(value or "").strip() or "-")
+
+
+def plan_has_module(plan: MembershipPlan | None, module_name: str) -> bool:
+    modules = get_plan_modules(plan)
+    return module_name in modules
+
+
+def get_setting(key: str, default: str = "") -> str:
+    setting = AppSetting.query.filter_by(key=key).first()
+    if setting is None:
+        return default
+    return setting.value
+
+
+def set_setting(key: str, value: str) -> None:
+    setting = AppSetting.query.filter_by(key=key).first()
+    if setting is None:
+        setting = AppSetting(key=key, value=str(value))
+        db.session.add(setting)
+    else:
+        setting.value = str(value)
+    db.session.commit()
+
+
+def get_user_companies(user):
+    if user is None:
+        return []
+    memberships = UserCompany.query.filter_by(user_id=user.id).order_by(UserCompany.created_at.asc()).all()
+    companies = [m.company for m in memberships if m.company]
+    if user.company_id and user.company and user.company not in companies:
+        companies.append(user.company)
+    return companies
+
+
+def ensure_user_company_membership(user, company, role: str | None = None) -> None:
+    """Ensure a UserCompany link exists. If role provided, set it."""
+    if user is None or company is None:
+        return
+    membership = UserCompany.query.filter_by(user_id=user.id, company_id=company.id).first()
+    if membership is None:
+        membership = UserCompany(user_id=user.id, company_id=company.id, role=role or "member", is_active=True)
+        db.session.add(membership)
+    else:
+        if role is not None:
+            membership.role = role
+        membership.is_active = True
+    if user.company_id is None:
+        user.company_id = company.id
+    db.session.commit()
+
+
+# ---- company role helpers and permission checks ----
+ROLE_LEVEL = {"readonly": 0, "member": 1, "admin": 2}
+
+
+def get_user_company_role(user, company):
+    """Return the role string for the user in the given company, or None if not a member."""
+    if user is None or company is None:
+        return None
+    # prefer explicit membership link
+    membership = UserCompany.query.filter_by(user_id=user.id, company_id=company.id, is_active=True).first()
+    if membership:
+        return (membership.role or "member").lower()
+    # fallback: if user's primary company matches, use user's global role
+    if hasattr(user, "company_id") and user.company_id == company.id:
+        return (user.role or "admin").lower()
+    return None
+
+
+def ensure_role_at_least(company, min_role: str):
+    """If current_user does not have the required role for company, flash and redirect to dashboard.
+    Returns True if ok, False if permission denied.
+    """
+    if not current_user or not current_user.is_authenticated:
+        flash("Permission refusée: authentification requise.", "error")
+        return False
+    role = get_user_company_role(current_user, company)
+    if role is None:
+        flash("Permission refusée: vous n'êtes pas membre de cette société.", "error")
+        return False
+    if ROLE_LEVEL.get(role, 0) < ROLE_LEVEL.get(min_role, 0):
+        flash("Permission refusée: rôle insuffisant pour cette action.", "error")
+        return False
+    return True
+
+
+def require_role_or_abort(company, min_role: str):
+    """Utility: check and if not allowed redirect to dashboard and return None to caller."""
+    ok = ensure_role_at_least(company, min_role)
+    if not ok:
+        return redirect(url_for("dashboard"))
+    return None
+
+
+def get_user_company_limit(user):
+    plan = user.membership_plan if user and user.membership_plan else get_default_membership_plan()
+    if plan is None:
+        return 1
+    return int(plan.max_companies) if plan.max_companies is not None else 1
+
+
+def user_can_create_company(user):
+    if user is None:
+        return False
+    limit = get_user_company_limit(user)
+    current = len(get_user_companies(user))
+    return limit <= 0 or current < limit
+
+
+def add_default_accounts(company: Company) -> None:
+    existing = Account.query.filter_by(company_id=company.id).count()
+    if existing:
+        return
+
+    accounts = [
+        ("1010", "Trésorerie", "asset", "current_asset", "debit", "Liquidités disponibles en caisse"),
+        ("1060", "Banques", "asset", "bank", "debit", "Solde des comptes bancaires"),
+        ("1210", "Clients", "asset", "receivable", "debit", "Créances clients sur factures"),
+        ("2010", "Fournisseurs", "liability", "current_liability", "credit", "Dettes fournisseurs"),
+        ("2210", "TVA à payer", "liability", "tax", "credit", "TVA due to tax authority"),
+        ("3010", "Capital social", "equity", "equity", "credit", "Capital social ou capitaux propres"),
+        ("4010", "Ventes / prestations", "income", "revenue", "credit", "Chiffre d'affaires et prestations"),
+        ("6010", "Achats", "expense", "cost_of_sales", "debit", "Achats de marchandises et matières"),
+        ("6210", "Charges de structure", "expense", "operating_expense", "debit", "Charges de fonctionnement"),
+    ]
+
+    for code, name, account_class, account_type, normal_balance, description in accounts:
+        account = Account(
+            company_id=company.id,
+            account_code=code,
+            account_name=name,
+            account_class=account_class,
+            account_type=account_type,
+            normal_balance=normal_balance,
+            country=company.country,
+            ohada_version=company.ohada_version,
+            description=description,
+        )
+        db.session.add(account)
+    db.session.commit()
+
+
+def _is_numeric_series(series):
+    if series.empty:
+        return False
+    try:
+        numeric = pd.to_numeric(series, errors="coerce")
+        non_null = numeric.dropna()
+        return non_null.shape[0] > 0 and non_null.shape[0] >= max(1, min(3, len(series) // 5))
+    except Exception:
+        return False
+
+
+def _normalize_name(value):
+    return str(value).strip().lower().replace(" ", "_")
+
+
+def _safe_float(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _detect_data_profile(df):
+    columns = []
+    issues = []
+    for col in list(df.columns):
+        s = df[col]
+        dtype = str(s.dtype)
+        missing = int(s.isna().sum())
+        missing_pct = round((missing / len(df)) * 100, 2) if len(df) else 0.0
+        unique = int(s.nunique(dropna=True))
+        sample = s.dropna().head(5).tolist()
+        col_info = {
+            "name": str(col),
+            "dtype": dtype,
+            "missing": missing,
+            "missing_pct": missing_pct,
+            "unique": unique,
+            "sample_values": sample,
+            "numeric": bool(_is_numeric_series(s)),
+            "date_like": False,
+        }
+        try:
+            parsed = pd.to_datetime(s, errors="coerce", format="mixed")
+            if parsed.notna().sum() / max(1, len(s)) > 0.5:
+                col_info["date_like"] = True
+        except Exception:
+            pass
+        columns.append(col_info)
+
+    if df.duplicated().sum() > 0:
+        issues.append(f"{int(df.duplicated().sum())} lignes en double détectées.")
+    for col in columns:
+        if col["missing_pct"] > 20:
+            issues.append(f"La colonne '{col['name']}' a {col['missing_pct']}% de valeurs manquantes.")
+
+    score = max(0, 100 - (len(issues) * 10) - (sum(c["missing_pct"] for c in columns if c["missing_pct"] > 10) / max(1, len(columns))))
+    return {
+        "row_count": int(len(df)),
+        "column_count": int(len(df.columns)),
+        "columns": columns,
+        "quality_issues": issues,
+        "quality_score": round(score, 2),
+        "duplicate_rows": int(df.duplicated().sum()),
+    }
+
+
+def _extract_numeric_targets(df):
+    numeric_cols = []
+    for col in df.columns:
+        s = df[col]
+        if _is_numeric_series(s):
+            numeric_cols.append(str(col))
+    score_keywords = ["revenue", "sales", "turnover", "amount", "income", "profit", "margin", "expense", "cost", "cash", "value", "total"]
+    candidates = []
+    for col in numeric_cols:
+        name = _normalize_name(col)
+        if any(keyword in name for keyword in score_keywords):
+            candidates.append(col)
+    if not candidates:
+        candidates = numeric_cols[:5]
+    return candidates
+
+
+def _generate_charts(df, profile):
+    numeric_cols = _extract_numeric_targets(df)
+    charts = []
+    if numeric_cols:
+        first_numeric = numeric_cols[0]
+        values = df[first_numeric].dropna().head(10).tolist()
+        labels = [str(index + 1) for index in range(len(values))]
+        charts.append({"type": "bar", "title": f"Top valeurs de {first_numeric}", "labels": labels, "series": [{"name": first_numeric, "data": [float(v) for v in values]}]})
+
+    for col in df.columns:
+        col_norm = _normalize_name(col)
+        if col_norm.endswith("_date") or col_norm.endswith("date") or col_norm in {"date", "month", "period", "jour", "journee"}:
+            date_values = pd.to_datetime(df[col], errors="coerce").dropna()
+            if len(date_values) > 0:
+                month_labels = []
+                month_totals = []
+                by_month = pd.Series(date_values).dt.to_period("M").value_counts().sort_index()
+                month_labels = [str(v) for v in by_month.index.astype(str)]
+                month_totals = [int(v) for v in by_month.values]
+                charts.append({"type": "line", "title": "Volume par période", "labels": month_labels, "series": [{"name": "Transactions", "data": month_totals}]})
+                break
+    if not charts:
+        charts.append({"type": "doughnut", "title": "Distribution", "labels": ["Données", "Qualité"], "series": [{"name": "Aperçu", "data": [1, 0]}]})
+    return charts
+
+
+def _build_forecast(df):
+    if df.empty or len(df) < 3:
+        return {"status": "insufficient_data", "message": "Pas assez de données historiques pour générer une prévision fiable.", "forecast": []}
+
+    numeric_cols = _extract_numeric_targets(df)
+    if not numeric_cols:
+        return {"status": "insufficient_data", "message": "Aucune colonne quantitative exploitable n’a été détectée.", "forecast": []}
+
+    target_col = numeric_cols[0]
+    date_candidates = [col for col in df.columns if "date" in _normalize_name(col) or "period" in _normalize_name(col) or "month" in _normalize_name(col)]
+    if not date_candidates:
+        return {"status": "insufficient_data", "message": "Aucune colonne de date n’a été détectée pour établir une tendance par période.", "forecast": []}
+
+    date_col = date_candidates[0]
+    try:
+        series = df[[date_col, target_col]].dropna().copy()
+        series[date_col] = pd.to_datetime(series[date_col], errors="coerce")
+        series = series.dropna(subset=[date_col])
+        series = series.sort_values(date_col)
+        if len(series) < 3:
+            raise ValueError
+        series["month_index"] = range(len(series))
+        values = pd.to_numeric(series[target_col], errors="coerce").fillna(0)
+        slope = float((values.iloc[-1] - values.iloc[0]) / max(1, len(values) - 1))
+        forecast = []
+        for offset in range(1, 7):
+            forecast_value = values.iloc[-1] + (slope * offset)
+            forecast.append({"label": f"M+{offset}", "value": round(float(forecast_value), 2)})
+        return {
+            "status": "ok",
+            "target": target_col,
+            "date_column": date_col,
+            "method": "Tendance linéaire par période",
+            "confidence": "Faible à moyenne — basé sur l’historique disponible",
+            "forecast": forecast,
+        }
+    except Exception:
+        return {"status": "insufficient_data", "message": "Le modèle de prévision n’a pas pu être calculé sur ce jeu de données.", "forecast": []}
+
+
+def _generate_insights(df):
+    profile = _detect_data_profile(df)
+    insights = []
+    numeric_cols = _extract_numeric_targets(df)
+    if not numeric_cols:
+        insights.append("Aucune colonne quantitative exploitable n’a été trouvée. Le jeu de données semble surtout qualitatif ou incomplet.")
+    else:
+        target_col = numeric_cols[0]
+        total = pd.to_numeric(df[target_col], errors="coerce").sum()
+        avg = pd.to_numeric(df[target_col], errors="coerce").mean()
+        insights.append(f"La colonne '{target_col}' représente un total estimé de {round(float(total), 2)} avec une moyenne de {round(float(avg), 2)}.")
+
+    if profile["quality_issues"]:
+        insights.append("Le profil de données a détecté des problèmes de qualité. Ils doivent être contrôlés avant de prendre des décisions stratégiques.")
+    else:
+        insights.append("Le jeu de données est globalement propre et exploitable pour des analyses de gestion.")
+
+    for col in df.columns:
+        if "customer" in _normalize_name(col) or "client" in _normalize_name(col):
+            counts = df[col].value_counts(dropna=True)
+            if not counts.empty:
+                top_value = counts.idxmax()
+                insights.append(f"Le client ou segment le plus fréquent est '{top_value}'.")
+                break
+    return insights
+
+
+def _generate_analysis(df):
+    profile = _detect_data_profile(df)
+    numeric_cols = _extract_numeric_targets(df)
+    total_metrics = []
+    if numeric_cols:
+        for col in numeric_cols[:4]:
+            values = pd.to_numeric(df[col], errors="coerce").dropna()
+            if not values.empty:
+                total_metrics.append({
+                    "label": col,
+                    "value": round(float(values.sum()), 2),
+                    "delta": round(float(values.pct_change().mean() * 100), 2) if len(values) > 1 else 0.0,
+                })
+    charts = _generate_charts(df, profile)
+    insights = _generate_insights(df)
+    forecast = _build_forecast(df)
+    return {
+        "profile": profile,
+        "kpis": total_metrics,
+        "insights": insights,
+        "charts": charts,
+        "forecast": forecast,
+        "generated_at": datetime.utcnow().isoformat(),
+    }
+
+
+def _answer_question(question, analysis, df):
+    question_lower = question.lower()
+    numeric_cols = _extract_numeric_targets(df)
+    result = {
+        "answer": "Je peux répondre à cette question à partir des données chargées, mais le niveau de fiabilité dépend de la structure du jeu de données.",
+        "supporting_chart": None,
+    }
+
+    if "forecast" in question_lower or "prévision" in question_lower:
+        result["answer"] = analysis["forecast"].get("message") or "La prévision est calculée à partir de la tendance historique observée sur la série la plus significative."
+        if analysis["forecast"].get("forecast"):
+            result["answer"] += " Valeurs estimées: " + "; ".join(f"{item['label']}={item['value']}" for item in analysis["forecast"]["forecast"])
+        return result
+
+    if "profit" in question_lower or "marge" in question_lower:
+        if "profit" in df.columns or "margin" in df.columns:
+            profit_series = pd.to_numeric(df["profit" if "profit" in df.columns else "margin"], errors="coerce")
+            result["answer"] = f"Marge totale estimée: {round(float(profit_series.sum()), 2)}."
+        elif len(numeric_cols) >= 2:
+            target = numeric_cols[0]
+            total = float(pd.to_numeric(df[target], errors="coerce").sum())
+            result["answer"] = f"Le total de '{target}' est de {round(total, 2)}."
+        return result
+
+    if "customer" in question_lower or "client" in question_lower:
+        for col in df.columns:
+            if "customer" in _normalize_name(col) or "client" in _normalize_name(col):
+                if numeric_cols:
+                    total_by_customer = pd.to_numeric(df[numeric_cols[0]], errors="coerce").groupby(df[col]).sum()
+                    top_customer = total_by_customer.idxmax()
+                    result["answer"] = f"Le client le plus important est '{top_customer}' avec un total de {round(float(total_by_customer.max()), 2)}."
+                    return result
+
+    if "revenue" in question_lower or "vent" in question_lower or "chiffre" in question_lower:
+        for col in df.columns:
+            if any(key in _normalize_name(col) for key in ["revenue", "sales", "turnover", "amount", "income"]):
+                total = float(pd.to_numeric(df[col], errors="coerce").sum())
+                result["answer"] = f"Le revenu total observé pour '{col}' est estimé à {round(total, 2)}."
+                return result
+
+    if "anomaly" in question_lower or "risque" in question_lower or "ecart" in question_lower:
+        issues = analysis["profile"]["quality_issues"]
+        if issues:
+            result["answer"] = "Les principaux risques sont: " + "; ".join(issues[:3])
+        else:
+            result["answer"] = "Aucun risque majeur n’a été détecté sur la base de la structure actuelle des données."
+        return result
+
+    if any(word in question_lower for word in ["top", "most", "meilleur"]):
+        if numeric_cols:
+            target = numeric_cols[0]
+            result["answer"] = f"La mesure la plus significative est '{target}', avec une somme totale de {round(float(pd.to_numeric(df[target], errors='coerce').sum()), 2)}."
+            return result
+
+    if analysis["insights"]:
+        result["answer"] = analysis["insights"][0]
+    return result
+
+
+def _create_upload_record(company_id, uploaded_file, file_type, save_path):
+    df = None
+    if pd is None:
+        raise RuntimeError("Pandas n’est pas disponible dans l’environnement actuel.")
+
+    file_bytes = uploaded_file.read()
+    if file_type == "csv":
+        df = pd.read_csv(BytesIO(file_bytes))
+    elif file_type == "excel":
+        df = pd.read_excel(BytesIO(file_bytes), engine="openpyxl")
+    elif file_type == "json":
+        text = file_bytes.decode("utf-8", errors="ignore")
+        df = pd.read_json(StringIO(text))
+    elif file_type == "pdf":
+        if PdfReader is None:
+            df = pd.DataFrame({"source": ["pdf_text"], "value": ["PDF parsing unavailable"]})
+        else:
+            reader = PdfReader(BytesIO(file_bytes))
+            text = "\n".join(page.extract_text() or "" for page in reader.pages)
+            rows = [line.strip() for line in text.splitlines() if line.strip()]
+            df = pd.DataFrame({"text": rows[:200]})
+    else:
+        raise ValueError(f"The file type '{file_type}' is not supported.")
+
+    if df is None or df.empty:
+        raise ValueError("Le fichier téléchargé ne contient pas de données exploitables.")
+
+    analysis = _generate_analysis(df)
+    upload = DataUpload(
+        company_id=company_id,
+        original_name=uploaded_file.filename,
+        saved_name=save_path.name,
+        file_type=file_type,
+        file_size=len(file_bytes),
+        status="processed",
+        row_count=len(df),
+        column_count=len(df.columns),
+        profile_json=json.dumps(analysis["profile"]),
+        insights_json=json.dumps(analysis["insights"]),
+        dashboard_json=json.dumps({"charts": analysis["charts"], "kpis": analysis["kpis"]}),
+        forecast_json=json.dumps(analysis["forecast"]),
+        summary_json=json.dumps({"title": uploaded_file.filename, "analysis": analysis}),
+    )
+    db.session.add(upload)
+    db.session.commit()
+    return upload, analysis
+
+
+def seed_data(app: Flask) -> None:
+    default_plans = [
+        {
+            "name": "Free",
+            "display_name": "Free",
+            "price_monthly": 0.0,
+            "price_yearly": 0.0,
+            "max_companies": 1,
+            "modules": ["accounting", "dashboard", "reports"],
+            "is_default": True,
+        },
+        {
+            "name": "Standard",
+            "display_name": "Standard",
+            "price_monthly": 5000.0,
+            "price_yearly": 39000.0,
+            "max_companies": 5,
+            "modules": ["accounting", "dashboard", "reports", "banking", "invoices", "customers", "suppliers", "analytics"],
+            "is_default": False,
+        },
+        {
+            "name": "Premium",
+            "display_name": "Premium",
+            "price_monthly": 15000.0,
+            "price_yearly": 120000.0,
+            "max_companies": 20,
+            "modules": ["accounting", "dashboard", "reports", "banking", "invoices", "customers", "suppliers", "analytics", "ai", "multi_company", "api"],
+            "is_default": False,
+        },
+    ]
+
+    for plan_data in default_plans:
+        plan = MembershipPlan.query.filter_by(name=plan_data["name"]).first()
+        if plan is None:
+            plan = MembershipPlan(
+                name=plan_data["name"],
+                display_name=plan_data["display_name"],
+                price_monthly=plan_data["price_monthly"],
+                price_yearly=plan_data["price_yearly"],
+                max_companies=plan_data["max_companies"],
+                modules_json=json.dumps(plan_data["modules"]),
+                is_default=plan_data["is_default"],
+            )
+            db.session.add(plan)
+        else:
+            plan.display_name = plan_data["display_name"]
+            plan.price_monthly = plan_data["price_monthly"]
+            plan.price_yearly = plan_data["price_yearly"]
+            plan.max_companies = plan_data["max_companies"]
+            plan.modules_json = json.dumps(plan_data["modules"])
+            plan.is_default = plan_data["is_default"]
+
+    default_plan = MembershipPlan.query.filter_by(is_default=True).first() or MembershipPlan.query.filter_by(name="Free").first()
+    if default_plan:
+        for other in MembershipPlan.query.filter(MembershipPlan.id != default_plan.id).all():
+            other.is_default = False
+
+    if not AppSetting.query.filter_by(key="smtp_host").first():
+        set_setting("smtp_host", "smtp.gmail.com")
+    if not AppSetting.query.filter_by(key="smtp_port").first():
+        set_setting("smtp_port", "587")
+    if not AppSetting.query.filter_by(key="smtp_username").first():
+        set_setting("smtp_username", "")
+    if not AppSetting.query.filter_by(key="smtp_password").first():
+        set_setting("smtp_password", "")
+    if not AppSetting.query.filter_by(key="smtp_from_email").first():
+        set_setting("smtp_from_email", "noreply@ohada.local")
+    if not AppSetting.query.filter_by(key="openai_api_key").first():
+        set_setting("openai_api_key", "")
+    if not AppSetting.query.filter_by(key="openai_model").first():
+        set_setting("openai_model", "gpt-4o-mini")
+
+    company = Company.query.first()
+    if company is None:
+        company = Company(
+            name="OHADA Demo SAS",
+            tax_id="CI-00123456",
+            address="Abidjan, Côte d'Ivoire",
+            currency="XOF",
+            country="CI",
+            ohada_version="SYSCOHADA",
+        )
+        db.session.add(company)
+        db.session.flush()
+
+    admin = User.query.filter_by(email="admin@ohada.local").first()
+    if admin is None:
+        admin = User(
+            name="System Admin",
+            email="admin@ohada.local",
+            role="admin",
+            country="CI",
+            company_id=company.id,
+            membership_plan_id=default_plan.id if default_plan else None,
+        )
+        admin.set_password("admin123")
+        db.session.add(admin)
+    elif default_plan and admin.membership_plan_id is None:
+        admin.membership_plan_id = default_plan.id
+    ensure_user_company_membership(admin, company, role='admin')
+
+    demo_user = User.query.filter_by(email="demo@ohada.local").first()
+    if demo_user is None:
+        demo_user = User(
+            name="Demo User",
+            email="demo@ohada.local",
+            role="user",
+            country="CI",
+            company_id=company.id,
+            membership_plan_id=default_plan.id if default_plan else None,
+        )
+        demo_user.set_password("demo123")
+        db.session.add(demo_user)
+    ensure_user_company_membership(demo_user, company, role='member')
+    
+    readonly_user = User.query.filter_by(email="demo.readonly@ohada.local").first()
+    if readonly_user is None:
+        readonly_user = User(
+            name="Demo Read Only",
+            email="demo.readonly@ohada.local",
+            role="readonly",
+            country="CI",
+            company_id=company.id,
+            membership_plan_id=default_plan.id if default_plan else None,
+        )
+        readonly_user.set_password("readonly123")
+        db.session.add(readonly_user)
+    ensure_user_company_membership(readonly_user, company, role='readonly')
+
+    if not Journal.query.filter_by(company_id=company.id).first():
+        default_journals = [
+            ("SALES", "Sales Journal", "Customer invoices and cash sales"),
+            ("PURCH", "Purchases Journal", "Suppliers and expenses"),
+            ("CASH", "Cash Journal", "Cash receipts and disbursements"),
+            ("BANK", "Bank Journal", "Bank movements"),
+            ("GEN", "General Journal", "General adjustments and allocations"),
+        ]
+        for code, name, description in default_journals:
+            db.session.add(Journal(company_id=company.id, code=code, name=name, description=description, is_system=True))
+
+    if not Customer.query.filter_by(company_id=company.id).first():
+        demo_customer = Customer(company_id=company.id, name="African Retail Group", email="billing@africanretail.com", phone="+225 07000000", address="Abidjan")
+        demo_supplier = Supplier(company_id=company.id, name="Office Supplies Africa", contact_person="A. Koffi", email="contact@officesupplies.af", phone="+225 06000000", address="Yamoussoukro")
+        db.session.add_all([demo_customer, demo_supplier])
+
+    db.session.commit()
+    add_default_accounts(company)
+
+    if not JournalEntry.query.filter_by(company_id=company.id, reference="CAP-001").first():
+        general_journal = Journal.query.filter_by(company_id=company.id, code="GEN").first()
+        cash_account = Account.query.filter_by(company_id=company.id, account_code="1010").first()
+        bank_account = Account.query.filter_by(company_id=company.id, account_code="1060").first()
+        capital_account = Account.query.filter_by(company_id=company.id, account_code="3010").first()
+        if general_journal and cash_account and bank_account and capital_account:
+            capital_entry = JournalEntry(
+                company_id=company.id,
+                journal_id=general_journal.id,
+                entry_date=datetime.utcnow().date(),
+                reference="CAP-001",
+                description="Capital social initial et trésorerie de départ.",
+                document_type="opening_balance",
+                status="posted",
+                created_by="admin",
+                posted_at=datetime.utcnow(),
+            )
+            db.session.add(capital_entry)
+            db.session.flush()
+            db.session.add_all([
+                JournalEntryLine(entry_id=capital_entry.id, account_id=bank_account.id, debit=2300000.0, credit=0.0, narration="Ouverture de compte bancaire"),
+                JournalEntryLine(entry_id=capital_entry.id, account_id=cash_account.id, debit=150000.0, credit=0.0, narration="Fonds de caisse initial"),
+                JournalEntryLine(entry_id=capital_entry.id, account_id=capital_account.id, debit=0.0, credit=2450000.0, narration="Apport en capital"),
+            ])
+            db.session.commit()
+
+    if not JournalEntry.query.filter_by(company_id=company.id, reference="INV-001").first():
+        sales_journal = Journal.query.filter_by(company_id=company.id, code="SALES").first()
+        cash_account = Account.query.filter_by(company_id=company.id, account_code="1010").first()
+        sales_account = Account.query.filter_by(company_id=company.id, account_code="4010").first()
+        receivables_account = Account.query.filter_by(company_id=company.id, account_code="1210").first()
+        if sales_journal and cash_account and sales_account and receivables_account:
+            invoice_entry = JournalEntry(
+                company_id=company.id,
+                journal_id=sales_journal.id,
+                entry_date=datetime.utcnow().date(),
+                reference="INV-001",
+                description="Facture client de démonstration.",
+                document_type="invoice",
+                status="posted",
+                created_by="admin",
+                posted_at=datetime.utcnow(),
+            )
+            db.session.add(invoice_entry)
+            db.session.flush()
+            db.session.add_all([
+                JournalEntryLine(entry_id=invoice_entry.id, account_id=receivables_account.id, debit=150000.0, credit=0.0, narration="Créance client sur facture INV-001"),
+                JournalEntryLine(entry_id=invoice_entry.id, account_id=sales_account.id, debit=0.0, credit=150000.0, narration="Vente de démonstration"),
+            ])
+
+            payment_entry = JournalEntry(
+                company_id=company.id,
+                journal_id=sales_journal.id,
+                entry_date=datetime.utcnow().date(),
+                reference="INV-001-PAY",
+                description="Règlement de facture client.",
+                document_type="payment",
+                status="posted",
+                created_by="admin",
+                posted_at=datetime.utcnow(),
+            )
+            db.session.add(payment_entry)
+            db.session.flush()
+            db.session.add_all([
+                JournalEntryLine(entry_id=payment_entry.id, account_id=cash_account.id, debit=150000.0, credit=0.0, narration="Encaissement de la facture"),
+                JournalEntryLine(entry_id=payment_entry.id, account_id=receivables_account.id, debit=0.0, credit=150000.0, narration="Règlement client"),
+            ])
+            db.session.commit()
+
+    if not Invoice.query.filter_by(company_id=company.id).first():
+        customer = Customer.query.filter_by(company_id=company.id).first()
+        if customer:
+            invoice = Invoice(
+                company_id=company.id,
+                customer_id=customer.id,
+                invoice_number="INV-001",
+                issue_date=datetime.utcnow().date(),
+                due_date=datetime.utcnow().date(),
+                total_amount=150000.0,
+                status="paid",
+                invoice_type="invoice",
+            )
+            db.session.add(invoice)
+            db.session.commit()
+
+    if not BankAccount.query.filter_by(company_id=company.id).first():
+        bank_account = BankAccount(
+            company_id=company.id,
+            name="Compte bancaire principal",
+            bank_name="Bank of Africa",
+            account_number="CI-001-23456",
+            account_type="bank",
+            currency="XOF",
+            opening_balance=2300000.0,
+            current_balance=2300000.0,
+            is_active=True,
+        )
+        db.session.add(bank_account)
+        db.session.flush()
+        db.session.add_all([
+            BankTransaction(
+                company_id=company.id,
+                bank_account_id=bank_account.id,
+                transaction_date=datetime.utcnow().date(),
+                reference="BTR-001",
+                description="Apport initial du capital",
+                amount=2300000.0,
+                transaction_type="credit",
+                counterparty="Capital social",
+                is_reconciled=True,
+                reconciled_at=datetime.utcnow(),
+            ),
+            BankTransaction(
+                company_id=company.id,
+                bank_account_id=bank_account.id,
+                transaction_date=datetime.utcnow().date(),
+                reference="BTR-002",
+                description="Frais de fonctionnement",
+                amount=45000.0,
+                transaction_type="debit",
+                counterparty="Office Supplies Africa",
+                is_reconciled=False,
+            ),
+        ])
+        db.session.commit()
+
+
+app = create_app()
+
+
+@app.route("/")
+def index():
+    return render_template("home.html")
+
+
+@app.route("/pricing")
+def pricing():
+    return render_template("pricing.html")
+
+
+@app.route("/ohada")
+def ohada():
+    return render_template("ohada.html", countries=OHADA_COUNTRIES)
+
+
+@app.route("/enterprise")
+def enterprise():
+    return render_template("enterprise.html")
+
+
+@app.route("/compare")
+def compare():
+    return render_template("compare.html")
+
+
+@app.route("/legal")
+def legal():
+    return render_template("legal.html")
+
+
+@app.route("/terms")
+def terms():
+    return render_template("terms.html")
+
+
+@app.route("/privacy")
+def privacy():
+    return render_template("privacy.html")
+
+
+@app.route("/features")
+def features():
+    return render_template("features.html")
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    plans = MembershipPlan.query.order_by(MembershipPlan.price_monthly.asc()).all()
+    selected_plan_name = "Free"
+    invite_token = request.args.get("invite_token") or request.form.get("invite_token")
+
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip()
+        password = request.form.get("password", "")
+        confirm = request.form.get("confirm_password", "")
+        selected_plan_name = request.form.get("plan", "Free").strip() or "Free"
+
+        if not name or not email or not password:
+            flash("Tous les champs sont requis.", "error")
+            return render_template("register.html", plans=plans, selected_plan_name=selected_plan_name, invite_token=invite_token)
+
+        if password != confirm:
+            flash("Les mots de passe ne correspondent pas.", "error")
+            return render_template("register.html", plans=plans, selected_plan_name=selected_plan_name, invite_token=invite_token)
+
+        if User.query.filter_by(email=email).first():
+            flash("Un utilisateur avec cet e-mail existe déjà.", "error")
+            return render_template("register.html", plans=plans, selected_plan_name=selected_plan_name, invite_token=invite_token)
+
+        selected_plan = MembershipPlan.query.filter_by(name=selected_plan_name).first() or MembershipPlan.query.filter_by(name="Free").first() or MembershipPlan.query.first()
+        company = Company.query.first() or Company(name="My Company", currency="XOF", country="CI", ohada_version="SYSCOHADA")
+        if not company.id:
+            db.session.add(company)
+            db.session.flush()
+            add_default_accounts(company)
+
+        user = User(
+            name=name,
+            email=email,
+            company_id=company.id,
+            role="admin",
+            membership_plan_id=(selected_plan.id if selected_plan else None),
+        )
+        user.set_password(password)
+        db.session.add(user)
+        db.session.flush()
+        # if there is an invite token, attach the user to the invited company but keep membership pending for admin approval
+        if invite_token:
+            inv = CompanyInvitation.query.filter_by(token=invite_token, status="pending").first()
+            if inv and inv.email.lower() == email.lower():
+                ensure_user_company_membership(user, inv.company, role=inv.role or "member")
+                m = UserCompany.query.filter_by(user_id=user.id, company_id=inv.company.id).first()
+                if m:
+                    m.is_active = False
+                    db.session.add(m)
+                inv.status = "requested"
+                inv.accepted_at = datetime.utcnow()
+                db.session.add(inv)
+        else:
+            ensure_user_company_membership(user, company)
+
+        db.session.commit()
+        login_user(user)
+        flash("Inscription terminée. Bienvenue ! Votre demande d'accès (si invitation) est en attente de validation.", "success")
+        return redirect(url_for("dashboard"))
+
+    return render_template("register.html", plans=plans, selected_plan_name=selected_plan_name, invite_token=invite_token)
+
+
+@app.route("/dev-login/<string:role>")
+def dev_login(role):
+    if app.config.get("DEBUG") is not True and os.getenv("FLASK_ENV") != "development":
+        flash("Developer shortcuts are available only in development mode.", "error")
+        return redirect(url_for("login"))
+
+    email_map = {
+        "admin": "admin@ohada.local",
+        "demo": "demo@ohada.local",
+        "readonly": "demo.readonly@ohada.local",
+    }
+    email = email_map.get(role)
+    if not email:
+        flash("Unknown demo account.", "error")
+        return redirect(url_for("login"))
+
+    user = User.query.filter_by(email=email).first()
+    if not user:
+        flash("The requested demo account does not exist.", "error")
+        return redirect(url_for("login"))
+
+    login_user(user)
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip()
+        password = request.form.get("password", "")
+
+        user = User.query.filter_by(email=email).first()
+        if user and user.check_password(password):
+            login_user(user)
+            next_url = request.args.get("next") or url_for("dashboard")
+            return redirect(next_url)
+
+        flash("Invalid email or password.", "error")
+
+    return render_template("login.html")
+
+
+@app.route("/logout", methods=["GET", "POST"])
+@login_required
+def logout():
+    logout_user()
+    flash("Vous avez été déconnecté avec succès.", "success")
+    return redirect(url_for("login"))
+
+
+@app.route("/dashboard")
+@login_required
+def dashboard():
+    company = current_user.company or Company.query.first()
+    if not company:
+        flash("Create a company before using the dashboard.", "warning")
+        return redirect(url_for("companies"))
+
+    total_revenue = (
+        db.session.query(func.coalesce(func.sum(JournalEntryLine.credit), 0))
+        .select_from(JournalEntryLine)
+        .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
+        .join(Account, JournalEntryLine.account_id == Account.id)
+        .filter(
+            JournalEntry.company_id == company.id,
+            JournalEntry.status == "posted",
+            Account.account_class == "income",
+        )
+        .scalar()
+        or 0
+    )
+
+    total_expenses = (
+        db.session.query(func.coalesce(func.sum(JournalEntryLine.debit), 0))
+        .select_from(JournalEntryLine)
+        .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
+        .join(Account, JournalEntryLine.account_id == Account.id)
+        .filter(
+            JournalEntry.company_id == company.id,
+            JournalEntry.status == "posted",
+            Account.account_class == "expense",
+        )
+        .scalar()
+        or 0
+    )
+
+    bank_accounts = BankAccount.query.filter_by(company_id=company.id).all()
+    total_bank_balance = sum((account.current_balance or 0.0) for account in bank_accounts)
+    recent_entries = JournalEntry.query.filter_by(company_id=company.id).order_by(JournalEntry.created_at.desc()).limit(5).all()
+    invoice_count = Invoice.query.filter_by(company_id=company.id).count()
+    paid_invoices = Invoice.query.filter_by(company_id=company.id, status="paid").count()
+    draft_invoices = Invoice.query.filter_by(company_id=company.id, status="draft").count()
+    net_margin = float(total_revenue) - float(total_expenses)
+
+    metrics = {
+        "companies": Company.query.count(),
+        "accounts": Account.query.filter_by(company_id=company.id).count(),
+        "customers": Customer.query.filter_by(company_id=company.id).count(),
+        "suppliers": Supplier.query.filter_by(company_id=company.id).count(),
+        "invoices": invoice_count,
+        "paid_invoices": paid_invoices,
+        "draft_invoices": draft_invoices,
+        "total_revenue": float(total_revenue),
+        "total_expenses": float(total_expenses),
+        "net_margin": net_margin,
+        "bank_balance": total_bank_balance,
+    }
+
+    current_plan = current_user.membership_plan if current_user and current_user.membership_plan else get_default_membership_plan()
+    company_count = len(get_user_companies(current_user))
+    plan_limit = get_user_company_limit(current_user)
+    membership = {
+        "plan_name": (current_plan.display_name or current_plan.name) if current_plan else "Free",
+        "monthly_price": float(current_plan.price_monthly) if current_plan and current_plan.price_monthly is not None else 0.0,
+        "company_count": company_count,
+        "company_limit": plan_limit,
+        "remaining_companies": max(plan_limit - company_count, 0),
+        "modules": get_plan_modules(current_plan),
+    }
+
+    return render_template("dashboard.html", company=company, metrics=metrics, recent_entries=recent_entries, membership=membership)
+
+
+@app.route("/banking")
+@login_required
+def banking():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    bank_accounts = BankAccount.query.filter_by(company_id=company.id).order_by(BankAccount.name.asc()).all()
+    transactions = (
+        BankTransaction.query.filter_by(company_id=company.id)
+        .order_by(BankTransaction.transaction_date.desc(), BankTransaction.id.desc())
+        .limit(20)
+        .all()
+    )
+    total_balance = sum((account.current_balance or 0.0) for account in bank_accounts)
+    reconciled = sum(1 for account in bank_accounts if account.last_reconciled_at)
+    return render_template(
+        "banking.html",
+        company=company,
+        bank_accounts=bank_accounts,
+        transactions=transactions,
+        total_balance=total_balance,
+        reconciled_accounts=reconciled,
+    )
+
+
+@app.route("/banking/add", methods=["GET", "POST"])
+@login_required
+def add_bank_account():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    if request.method == "POST":
+        # permission: member or admin can add bank accounts
+        if not ensure_role_at_least(company, "member"):
+            return redirect(url_for("dashboard"))
+
+        name = request.form.get("name", "").strip()
+        bank_name = request.form.get("bank_name", "").strip()
+        account_number = request.form.get("account_number", "").strip()
+        account_type = request.form.get("account_type", "bank").strip() or "bank"
+        currency = request.form.get("currency", "XOF").strip().upper() or "XOF"
+        opening_balance = float(request.form.get("opening_balance", 0) or 0)
+
+        if not name:
+            flash("Le nom du compte bancaire est requis.", "error")
+            return render_template("add_bank_account.html", company=company)
+
+        account = BankAccount(
+            company_id=company.id,
+            name=name,
+            bank_name=bank_name,
+            account_number=account_number,
+            account_type=account_type,
+            currency=currency,
+            opening_balance=opening_balance,
+            current_balance=opening_balance,
+            is_active=True,
+        )
+        db.session.add(account)
+        db.session.commit()
+        flash("Compte bancaire créé avec succès.", "success")
+        return redirect(url_for("banking"))
+
+    return render_template("add_bank_account.html", company=company)
+
+
+# ----------------- Chart data endpoints -----------------
+@app.route('/api/charts/revenue')
+@login_required
+def chart_revenue():
+    # Returns revenue and expense totals for the last 12 months
+    from datetime import date
+    today = datetime.utcnow().date()
+    labels = []
+    revenue = []
+    expenses = []
+    # build last 12 month periods using arithmetic
+    import calendar
+    months = []
+    for i in range(11, -1, -1):
+        m = (today.month - i - 1) % 12 + 1
+        y = today.year + ((today.month - i - 1) // 12)
+        months.append((y, m))
+    
+    for y, m in months:
+        labels.append(f"{y}-{m:02d}")
+        start = date(y, m, 1)
+        last_day = calendar.monthrange(y, m)[1]
+        end = date(y, m, last_day)
+
+        # revenue: sum of credits on income accounts for posted entries
+        rev_q = (
+            db.session.query(func.coalesce(func.sum(JournalEntryLine.credit), 0))
+            .select_from(JournalEntryLine)
+            .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
+            .join(Account, JournalEntryLine.account_id == Account.id)
+            .filter(JournalEntry.company_id == current_user.company_id,
+                    JournalEntry.status == 'posted',
+                    Account.account_class == 'income',
+                    JournalEntry.entry_date >= start,
+                    JournalEntry.entry_date <= end)
+            .scalar()
+        ) or 0
+
+        exp_q = (
+            db.session.query(func.coalesce(func.sum(JournalEntryLine.debit), 0))
+            .select_from(JournalEntryLine)
+            .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
+            .join(Account, JournalEntryLine.account_id == Account.id)
+            .filter(JournalEntry.company_id == current_user.company_id,
+                    JournalEntry.status == 'posted',
+                    Account.account_class == 'expense',
+                    JournalEntry.entry_date >= start,
+                    JournalEntry.entry_date <= end)
+            .scalar()
+        ) or 0
+
+        revenue.append(float(rev_q))
+        expenses.append(float(exp_q))
+
+    return {
+        'labels': labels,
+        'revenue': revenue,
+        'expenses': expenses,
+    }
+
+
+@app.route('/api/charts/invoices')
+@login_required
+def chart_invoices():
+    # returns invoice counts by status for current company
+    company_id = current_user.company_id
+    data = db.session.query(Invoice.status, func.count(Invoice.id)).filter(Invoice.company_id == company_id).group_by(Invoice.status).all()
+    result = {status: count for status, count in data}
+    return result
+
+
+# ----------------- CSV export endpoints -----------------
+from io import StringIO
+import csv
+from flask import Response, send_file
+
+@app.route('/export/customers.csv')
+@login_required
+def export_customers():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return Response('No company', status=404)
+    si = StringIO()
+    writer = csv.writer(si)
+    writer.writerow(['id','name','email','phone','address','created_at'])
+    for c in Customer.query.filter_by(company_id=company.id).order_by(Customer.id):
+        writer.writerow([c.id, c.name, c.email, c.phone, c.address, c.created_at])
+    output = si.getvalue()
+    return Response(output, mimetype='text/csv', headers={"Content-Disposition": f"attachment;filename=customers_{company.id}.csv"})
+
+
+@app.route('/export/suppliers.csv')
+@login_required
+def export_suppliers():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return Response('No company', status=404)
+    si = StringIO()
+    writer = csv.writer(si)
+    writer.writerow(['id','name','contact_person','email','phone','address','created_at'])
+    for s in Supplier.query.filter_by(company_id=company.id).order_by(Supplier.id):
+        writer.writerow([s.id, s.name, s.contact_person, s.email, s.phone, s.address, s.created_at])
+    output = si.getvalue()
+    return Response(output, mimetype='text/csv', headers={"Content-Disposition": f"attachment;filename=suppliers_{company.id}.csv"})
+
+
+@app.route('/export/invoices.csv')
+@login_required
+def export_invoices():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return Response('No company', status=404)
+    si = StringIO()
+    writer = csv.writer(si)
+    writer.writerow(['id','invoice_number','customer','issue_date','due_date','total_amount','status','created_at'])
+    invoices = (
+        db.session.query(Invoice, Customer.name.label('customer_name'))
+        .join(Customer, Invoice.customer_id == Customer.id)
+        .filter(Invoice.company_id == company.id)
+        .order_by(Invoice.id)
+        .all()
+    )
+    for inv, cust_name in invoices:
+        writer.writerow([inv.id, inv.invoice_number, cust_name, inv.issue_date, inv.due_date, inv.total_amount, inv.status, inv.created_at])
+    output = si.getvalue()
+    return Response(output, mimetype='text/csv', headers={"Content-Disposition": f"attachment;filename=invoices_{company.id}.csv"})
+
+
+# ----------------- PDF invoice generation (reportlab) -----------------
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.pdfgen import canvas
+from flask import make_response
+
+@app.route('/invoices/<int:invoice_id>/pdf')
+@login_required
+def invoice_pdf(invoice_id):
+    invoice = Invoice.query.get(invoice_id)
+    if not invoice or invoice.company_id != (current_user.company.id if current_user.company else None):
+        return Response('Invoice not found or access denied', status=404)
+
+    buffer = StringIO()
+    # Use a bytes buffer for binary PDF
+    from io import BytesIO
+    buffer = BytesIO()
+    c = canvas.Canvas(buffer, pagesize=A4)
+    width, height = A4
+
+    # Header
+    c.setFont('Helvetica-Bold', 16)
+    c.drawString(20*mm, (height - 20*mm), f"Invoice: {invoice.invoice_number}")
+    c.setFont('Helvetica', 10)
+    c.drawString(20*mm, (height - 28*mm), f"Issue date: {invoice.issue_date}")
+    c.drawString(20*mm, (height - 34*mm), f"Due date: {invoice.due_date}")
+
+    # Company
+    comp = invoice.company
+    c.setFont('Helvetica-Bold', 12)
+    c.drawString(120*mm, (height - 20*mm), comp.name)
+    c.setFont('Helvetica', 9)
+    c.drawString(120*mm, (height - 26*mm), comp.address or '')
+    c.drawString(120*mm, (height - 32*mm), f"Tax ID: {comp.tax_id or '-'}")
+
+    # Customer
+    cust = invoice.customer
+    c.setFont('Helvetica-Bold', 11)
+    c.drawString(20*mm, (height - 44*mm), "Bill to:")
+    c.setFont('Helvetica', 10)
+    c.drawString(20*mm, (height - 50*mm), cust.name)
+    c.drawString(20*mm, (height - 56*mm), cust.address or '')
+
+    # Items header
+    c.setFont('Helvetica-Bold', 10)
+    y = height - 72*mm
+    c.drawString(20*mm, y, 'Description')
+    c.drawString(120*mm, y, 'Amount')
+    c.line(20*mm, y-2*mm, 190*mm, y-2*mm)
+
+    # Items (we have simple invoice without items in model here; render total)
+    c.setFont('Helvetica', 10)
+    y -= 8*mm
+    c.drawString(20*mm, y, invoice.invoice_type or 'Invoice')
+    c.drawRightString(190*mm, y, f"{invoice.total_amount:.2f} {comp.currency}")
+
+    # Total
+    y -= 12*mm
+    c.setFont('Helvetica-Bold', 11)
+    c.drawString(120*mm, y, 'Total:')
+    c.drawRightString(190*mm, y, f"{invoice.total_amount:.2f} {comp.currency}")
+
+    c.showPage()
+    c.save()
+    pdf = buffer.getvalue()
+    buffer.close()
+
+    response = make_response(pdf)
+    response.headers.set('Content-Type', 'application/pdf')
+    response.headers.set('Content-Disposition', f'attachment; filename=invoice_{invoice.invoice_number}.pdf')
+    return response
+
+
+@app.route("/companies")
+@login_required
+def companies():
+    companies = get_user_companies(current_user)
+    if not companies and current_user.company:
+        companies = [current_user.company]
+    return render_template("companies.html", companies=companies)
+
+
+@app.route("/companies/<int:company_id>/switch")
+@login_required
+def switch_company(company_id):
+    membership = UserCompany.query.filter_by(user_id=current_user.id, company_id=company_id).first()
+    if membership is None:
+        flash("Vous n'avez pas accès à cette société.", "error")
+        return redirect(url_for("companies"))
+
+    current_user.company_id = company_id
+    db.session.commit()
+    flash("Société active mise à jour.", "success")
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/companies/add", methods=["GET", "POST"])
+@login_required
+def add_company():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        country = request.form.get("country", "CI").strip()
+        currency = request.form.get("currency", "XOF").strip()
+        if not name:
+            flash("Company name is required.", "error")
+            return render_template("add_company.html")
+
+        if not user_can_create_company(current_user):
+            plan = current_user.membership_plan if current_user and current_user.membership_plan else get_default_membership_plan()
+            flash(f"Votre plan {plan.name if plan else 'Free'} a atteint la limite de sociétés. Passez à un plan supérieur pour créer plus d'entreprises.", "error")
+            return redirect(url_for("companies"))
+
+        company = Company(name=name, country=country, currency=currency, ohada_version="SYSCOHADA")
+        db.session.add(company)
+        db.session.flush()
+        add_default_accounts(company)
+        ensure_user_company_membership(current_user, company)
+        current_user.company_id = company.id
+        db.session.commit()
+        flash("Company created successfully.", "success")
+        return redirect(url_for("dashboard"))
+
+    return render_template("add_company.html")
+
+
+@app.route("/admin/settings", methods=["GET", "POST"])
+@login_required
+def admin_settings():
+    if current_user.role != "admin":
+        flash("Seuls les administrateurs peuvent modifier les réglages du produit.", "error")
+        return redirect(url_for("dashboard"))
+
+    plans = MembershipPlan.query.order_by(MembershipPlan.price_monthly.asc()).all()
+    if request.method == "POST":
+        for plan in plans:
+            plan_name = request.form.get(f"plan_name_{plan.id}", "").strip()
+            display_name = request.form.get(f"plan_display_name_{plan.id}", "").strip()
+            price_monthly = float(request.form.get(f"plan_price_monthly_{plan.id}", 0) or 0)
+            price_yearly = float(request.form.get(f"plan_price_yearly_{plan.id}", 0) or 0)
+            max_companies = int(request.form.get(f"plan_max_companies_{plan.id}", 1) or 1)
+            modules = request.form.getlist(f"plan_modules_{plan.id}")
+            is_default = request.form.get(f"plan_default_{plan.id}") == "on"
+            if not plan_name:
+                continue
+            plan.name = plan_name
+            plan.display_name = display_name or plan_name
+            plan.price_monthly = price_monthly
+            plan.price_yearly = price_yearly
+            plan.max_companies = max_companies
+            plan.modules_json = json.dumps(modules or ["accounting", "dashboard"])
+            plan.is_default = is_default
+
+        for key in [
+            "smtp_host",
+            "smtp_port",
+            "smtp_username",
+            "smtp_password",
+            "smtp_from_email",
+            "openai_api_key",
+            "openai_model",
+        ]:
+            value = request.form.get(key, "")
+            set_setting(key, value)
+
+        db.session.commit()
+        flash("Les réglages du SaaS ont été mis à jour.", "success")
+        return redirect(url_for("admin_settings"))
+
+    settings = {
+        "smtp_host": get_setting("smtp_host"),
+        "smtp_port": get_setting("smtp_port", "587"),
+        "smtp_username": get_setting("smtp_username"),
+        "smtp_password": get_setting("smtp_password"),
+        "smtp_from_email": get_setting("smtp_from_email"),
+        "openai_api_key": get_setting("openai_api_key"),
+        "openai_model": get_setting("openai_model", "gpt-4o-mini"),
+    }
+    return render_template("admin_settings.html", plans=plans, settings=settings)
+
+
+@app.route('/team')
+@login_required
+def team():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for('add_company'))
+    # only admins may manage team
+    if not ensure_role_at_least(company, 'admin'):
+        return redirect(url_for('dashboard'))
+
+    members = UserCompany.query.filter_by(company_id=company.id).order_by(UserCompany.created_at.asc()).all()
+    invitations = CompanyInvitation.query.filter_by(company_id=company.id).order_by(CompanyInvitation.invited_at.desc()).all()
+    return render_template('team.html', company=company, members=members, invitations=invitations)
+
+
+@app.route('/team/invitations/<int:inv_id>/cancel', methods=['POST'])
+@login_required
+def cancel_invitation(inv_id):
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for('add_company'))
+    if not ensure_role_at_least(company, 'admin'):
+        return redirect(url_for('dashboard'))
+
+    inv = CompanyInvitation.query.filter_by(id=inv_id, company_id=company.id).first()
+    if not inv:
+        flash('Invitation non trouvée.', 'error')
+        return redirect(url_for('team'))
+    inv.status = 'revoked'
+    db.session.add(inv)
+    db.session.commit()
+    flash('Invitation annulée.', 'success')
+    return redirect(url_for('team'))
+
+
+@app.route('/team/members/<int:membership_id>/approve', methods=['POST'])
+@login_required
+def approve_member(membership_id):
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for('add_company'))
+    if not ensure_role_at_least(company, 'admin'):
+        return redirect(url_for('dashboard'))
+
+    m = UserCompany.query.filter_by(id=membership_id, company_id=company.id).first()
+    if not m:
+        flash('Membre non trouvé.', 'error')
+        return redirect(url_for('team'))
+    m.is_active = True
+    db.session.add(m)
+    # update any linked invitation
+    inv = CompanyInvitation.query.filter_by(company_id=company.id, email=(m.user.email if m.user else None), status='requested').first()
+    if inv:
+        inv.status = 'accepted'
+        inv.accepted_at = datetime.utcnow()
+        db.session.add(inv)
+    db.session.commit()
+    flash('Membre approuvé et activé.', 'success')
+    return redirect(url_for('team'))
+
+
+@app.route('/team/members/<int:membership_id>/remove', methods=['POST'])
+@login_required
+def remove_member(membership_id):
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for('add_company'))
+    if not ensure_role_at_least(company, 'admin'):
+        return redirect(url_for('dashboard'))
+
+    m = UserCompany.query.filter_by(id=membership_id, company_id=company.id).first()
+    if not m:
+        flash('Membre non trouvé.', 'error')
+        return redirect(url_for('team'))
+    # prevent removing self
+    if m.user_id == current_user.id:
+        flash('Vous ne pouvez pas vous retirer vous-même.', 'error')
+        return redirect(url_for('team'))
+    db.session.delete(m)
+    db.session.commit()
+    flash('Membre retiré.', 'success')
+    return redirect(url_for('team'))
+
+
+@app.route('/team/members/<int:membership_id>/change_role', methods=['POST'])
+@login_required
+def change_member_role(membership_id):
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for('add_company'))
+    if not ensure_role_at_least(company, 'admin'):
+        return redirect(url_for('dashboard'))
+
+    new_role = (request.form.get('role') or '').strip().lower()
+    if new_role not in {'admin', 'member', 'readonly'}:
+        flash('Rôle invalide.', 'error')
+        return redirect(url_for('team'))
+    m = UserCompany.query.filter_by(id=membership_id, company_id=company.id).first()
+    if not m:
+        flash('Membre non trouvé.', 'error')
+        return redirect(url_for('team'))
+    m.role = new_role
+    db.session.add(m)
+    db.session.commit()
+    flash('Rôle mis à jour.', 'success')
+    return redirect(url_for('team'))
+
+
+@app.route('/team/invite', methods=['POST'])
+@login_required
+def invite_member():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for('add_company'))
+    if not ensure_role_at_least(company, 'admin'):
+        return redirect(url_for('dashboard'))
+
+    email = (request.form.get('email') or '').strip().lower()
+    role = (request.form.get('role') or 'member').strip().lower()
+    if not email:
+        flash('Email de l’invité requis.', 'error')
+        return redirect(url_for('team'))
+
+    token = secrets.token_urlsafe(24)
+    expires = datetime.utcnow() + timedelta(days=7)
+    inv = CompanyInvitation(email=email, company_id=company.id, role=role, invited_by=current_user.id, token=token, expires_at=expires)
+    db.session.add(inv)
+    db.session.commit()
+    invite_link = url_for('invite_accept', token=token, _external=True)
+
+    # Try to send email if SMTP configured, otherwise show the link in the UI (fallback)
+    smtp_host = get_setting('smtp_host', '')
+    smtp_from = get_setting('smtp_from_email', '')
+    smtp_port = int(get_setting('smtp_port', '587') or 587)
+    smtp_user = get_setting('smtp_username', '')
+    smtp_pass = get_setting('smtp_password', '')
+    sent = False
+    if smtp_host and smtp_from:
+        try:
+            import smtplib
+            from email.message import EmailMessage
+            msg = EmailMessage()
+            msg['Subject'] = f"Invitation à rejoindre {company.name} sur OHADA360"
+            msg['From'] = smtp_from
+            msg['To'] = email
+            msg.set_content(f"Vous avez été invité(e) à rejoindre la société {company.name} sur OHADA360. Pour accepter, suivez ce lien:\n\n{invite_link}\n\nCe lien expire le {inv.expires_at}.")
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as s:
+                if smtp_user and smtp_pass:
+                    s.starttls()
+                    s.login(smtp_user, smtp_pass)
+                s.send_message(msg)
+            sent = True
+        except Exception as e:
+            # Do not fail the request if email fails — show link instead
+            sent = False
+
+    if sent:
+        flash(f"Invitation envoyée par e-mail à {email}.", 'success')
+    else:
+        flash(f"Invitation créée pour {email}. Lien d'acceptation (fallback) : {invite_link}", 'success')
+    return redirect(url_for('team'))
+
+
+@app.route('/invite/accept', methods=['GET'])
+def invite_accept():
+    token = request.args.get('token')
+    if not token:
+        flash('Token d’invitation manquant.', 'error')
+        return redirect(url_for('index'))
+    inv = CompanyInvitation.query.filter_by(token=token).first()
+    if not inv:
+        flash('Invitation invalide.', 'error')
+        return redirect(url_for('index'))
+    if inv.status != 'pending':
+        flash('Invitation déjà utilisée ou annulée.', 'error')
+        return redirect(url_for('index'))
+    if inv.expires_at and inv.expires_at < datetime.utcnow():
+        inv.status = 'expired'
+        db.session.add(inv)
+        db.session.commit()
+        flash('Invitation expirée.', 'error')
+        return redirect(url_for('index'))
+
+    existing = User.query.filter_by(email=inv.email).first()
+    # if logged in and matches invited email, create a PENDING membership request (requires admin approval)
+    if current_user.is_authenticated and current_user.email.lower() == inv.email.lower():
+        # create membership record but mark inactive pending admin approval
+        ensure_user_company_membership(current_user, inv.company, role=inv.role or 'member')
+        m = UserCompany.query.filter_by(user_id=current_user.id, company_id=inv.company.id).first()
+        if m:
+            m.is_active = False
+            db.session.add(m)
+        inv.status = 'requested'
+        inv.accepted_at = datetime.utcnow()
+        db.session.add(inv)
+        db.session.commit()
+        flash("Demande d'accès envoyée. En attente de validation par l'administrateur de la société.", 'success')
+        return redirect(url_for('dashboard'))
+
+    return render_template('invite_accept.html', invitation=inv, existing_user=bool(existing))
+
+
+@app.route("/accounts")
+@login_required
+def accounts():
+    company = current_user.company or Company.query.first()
+    if company is None:
+        return redirect(url_for("add_company"))
+
+    account_list = Account.query.filter_by(company_id=company.id).order_by(Account.account_code).all()
+    return render_template("accounts.html", company=company, accounts=account_list)
+
+
+@app.route("/accounts/add", methods=["GET", "POST"])
+@login_required
+def add_account():
+    company = current_user.company or Company.query.first()
+    if request.method == "POST":
+        # permission: member or admin can create accounts
+        if not ensure_role_at_least(company, "member"):
+            return redirect(url_for("dashboard"))
+
+        code = request.form.get("account_code", "").strip()
+        name = request.form.get("account_name", "").strip()
+        account_class = request.form.get("account_class", "asset").strip()
+        account_type = request.form.get("account_type", "current_asset").strip()
+        normal_balance = request.form.get("normal_balance", "debit").strip()
+        description = request.form.get("description", "")
+        if not code or not name:
+            flash("Le code et le nom du compte sont requis.", "error")
+            return render_template("add_account.html", company=company)
+
+        if Account.query.filter_by(company_id=company.id, account_code=code).first():
+            flash("Ce code compte existe déjà pour cette société.", "error")
+            return render_template("add_account.html", company=company)
+
+        account = Account(
+            company_id=company.id,
+            account_code=code,
+            account_name=name,
+            account_class=account_class,
+            account_type=account_type,
+            normal_balance=normal_balance,
+            country=company.country,
+            ohada_version=company.ohada_version,
+            description=description,
+        )
+        db.session.add(account)
+        db.session.commit()
+        flash("Compte créé avec succès.", "success")
+        return redirect(url_for("accounts"))
+
+    return render_template("add_account.html", company=company)
+
+
+@app.route("/journals")
+@login_required
+def journals():
+    company = current_user.company or Company.query.first()
+    journal_list = Journal.query.filter_by(company_id=company.id).order_by(Journal.code).all() if company else []
+    return render_template("journals.html", company=company, journals=journal_list)
+
+
+@app.route("/journal_entries", methods=["GET", "POST"])
+@login_required
+def journal_entries():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    if request.method == "POST":
+        # permission: only member or admin can post journal entries
+        if not ensure_role_at_least(company, "member"):
+            return redirect(url_for("dashboard"))
+
+        journal_id = request.form.get("journal_id", type=int)
+        reference = request.form.get("reference", "").strip()
+        description = request.form.get("description", "").strip()
+        account_ids = request.form.getlist("account_id[]")
+        debits = request.form.getlist("debit[]")
+        credits = request.form.getlist("credit[]")
+
+        if not journal_id or not reference:
+            flash("Le journal et la référence sont requis.", "error")
+            return redirect(url_for("journal_entries"))
+
+        total_debit = sum(float(value or 0) for value in debits)
+        total_credit = sum(float(value or 0) for value in credits)
+
+        if abs(total_debit - total_credit) > 0.01:
+            flash("Échec de la validation en partie double : les débits doivent égaler les crédits.", "error")
+            return redirect(url_for("journal_entries"))
+
+        entry = JournalEntry(
+            company_id=company.id,
+            journal_id=journal_id,
+            entry_date=datetime.utcnow().date(),
+            reference=reference,
+            description=description,
+            document_type="manual",
+            status="posted",
+            created_by=current_user.name,
+            posted_at=datetime.utcnow(),
+        )
+        db.session.add(entry)
+        db.session.flush()
+
+        for account_id, debit, credit in zip(account_ids, debits, credits):
+            if not account_id:
+                continue
+            db.session.add(
+                JournalEntryLine(
+                    entry_id=entry.id,
+                    account_id=int(account_id),
+                    debit=float(debit or 0),
+                    credit=float(credit or 0),
+                    narration=description,
+                )
+            )
+
+        db.session.commit()
+        flash("Écriture comptable publiée avec succès.", "success")
+        return redirect(url_for("journal_entries"))
+
+    entries = JournalEntry.query.filter_by(company_id=company.id).order_by(JournalEntry.created_at.desc()).all()
+    journals = Journal.query.filter_by(company_id=company.id).all()
+    accounts_list = Account.query.filter_by(company_id=company.id).order_by(Account.account_code).all()
+    return render_template("journal_entries.html", company=company, entries=entries, journals=journals, accounts=accounts_list)
+
+
+@app.route("/customers")
+@login_required
+def customers():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return render_template("customers.html", company=None, customers=[])
+
+    q = request.args.get('q', '').strip()
+    query = Customer.query.filter_by(company_id=company.id)
+    if q:
+        like_q = f"%{q}%"
+        query = query.filter((Customer.name.ilike(like_q)) | (Customer.email.ilike(like_q)) | (Customer.phone.ilike(like_q)))
+
+    customer_list = query.order_by(Customer.name).all()
+    return render_template("customers.html", company=company, customers=customer_list, q=q)
+
+
+@app.route("/customers/add", methods=["GET", "POST"])
+@login_required
+def add_customer():
+    company = current_user.company or Company.query.first()
+    if request.method == "POST":
+        # permission: member or admin can add customers
+        if not ensure_role_at_least(company, "member"):
+            return redirect(url_for("dashboard"))
+
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip()
+        phone = request.form.get("phone", "").strip()
+        address = request.form.get("address", "").strip()
+        if not name:
+            flash("Le nom du client est requis.", "error")
+            return render_template("add_customer.html", company=company)
+
+        customer = Customer(company_id=company.id, name=name, email=email, phone=phone, address=address)
+        db.session.add(customer)
+        db.session.commit()
+        flash("Client créé avec succès.", "success")
+        return redirect(url_for("customers"))
+
+    return render_template("add_customer.html", company=company)
+
+
+@app.route("/suppliers")
+@login_required
+def suppliers():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return render_template("suppliers.html", company=None, suppliers=[])
+
+    q = request.args.get('q', '').strip()
+    query = Supplier.query.filter_by(company_id=company.id)
+    if q:
+        like_q = f"%{q}%"
+        query = query.filter((Supplier.name.ilike(like_q)) | (Supplier.contact_person.ilike(like_q)) | (Supplier.email.ilike(like_q)))
+
+    supplier_list = query.order_by(Supplier.name).all()
+    return render_template("suppliers.html", company=company, suppliers=supplier_list, q=q)
+
+
+@app.route("/suppliers/add", methods=["GET", "POST"])
+@login_required
+def add_supplier():
+    company = current_user.company or Company.query.first()
+    if request.method == "POST":
+        # permission: member or admin can add suppliers
+        if not ensure_role_at_least(company, "member"):
+            return redirect(url_for("dashboard"))
+
+        name = request.form.get("name", "").strip()
+        contact_person = request.form.get("contact_person", "").strip()
+        email = request.form.get("email", "").strip()
+        phone = request.form.get("phone", "").strip()
+        address = request.form.get("address", "").strip()
+        if not name:
+            flash("Le nom du fournisseur est requis.", "error")
+            return render_template("add_supplier.html", company=company)
+
+        supplier = Supplier(company_id=company.id, name=name, contact_person=contact_person, email=email, phone=phone, address=address)
+        db.session.add(supplier)
+        db.session.commit()
+        flash("Fournisseur créé avec succès.", "success")
+        return redirect(url_for("suppliers"))
+
+    return render_template("add_supplier.html", company=company)
+
+
+@app.route("/invoices", methods=["GET", "POST"])
+@login_required
+def invoices():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    # creation via POST
+    if request.method == "POST":
+        # permission: member or admin can create invoices
+        if not ensure_role_at_least(company, "member"):
+            return redirect(url_for("dashboard"))
+
+        customer_id = request.form.get("customer_id", type=int)
+        invoice_number = request.form.get("invoice_number", "").strip()
+        issue_date = request.form.get("issue_date")
+        due_date = request.form.get("due_date")
+        total_amount = float(request.form.get("total_amount", 0) or 0)
+        if not customer_id or not invoice_number:
+            flash("Le client et le numéro de facture sont requis.", "error")
+            return redirect(url_for("invoices"))
+        if total_amount <= 0:
+            flash("Le montant total de la facture doit être positif.", "error")
+            return redirect(url_for("invoices"))
+
+        invoice = Invoice(
+            company_id=company.id,
+            customer_id=customer_id,
+            invoice_number=invoice_number,
+            issue_date=datetime.strptime(issue_date, "%Y-%m-%d").date() if issue_date else datetime.utcnow().date(),
+            due_date=datetime.strptime(due_date, "%Y-%m-%d").date() if due_date else datetime.utcnow().date(),
+            total_amount=total_amount,
+            status="draft",
+            invoice_type="invoice",
+        )
+        db.session.add(invoice)
+        db.session.commit()
+        flash("Facture créée en mode brouillon.", "success")
+        return redirect(url_for("invoices"))
+
+    # filters
+    q = request.args.get('q', '').strip()
+    status = request.args.get('status', '').strip()
+    date_from = request.args.get('from', '').strip()
+    date_to = request.args.get('to', '').strip()
+
+    query = Invoice.query.filter_by(company_id=company.id)
+    if q:
+        like_q = f"%{q}%"
+        query = query.join(Customer).filter((Invoice.invoice_number.ilike(like_q)) | (Customer.name.ilike(like_q)))
+    if status:
+        query = query.filter(Invoice.status == status)
+    if date_from:
+        try:
+            df = datetime.strptime(date_from, "%Y-%m-%d").date()
+            query = query.filter(Invoice.issue_date >= df)
+        except Exception:
+            pass
+    if date_to:
+        try:
+            dt = datetime.strptime(date_to, "%Y-%m-%d").date()
+            query = query.filter(Invoice.issue_date <= dt)
+        except Exception:
+            pass
+
+    invoice_list = query.order_by(Invoice.issue_date.desc()).all()
+    customers_list = Customer.query.filter_by(company_id=company.id).all()
+    return render_template("invoices.html", company=company, invoices=invoice_list, customers=customers_list, q=q, status=status, from_date=date_from, to_date=date_to)
+
+
+@app.route("/payments", methods=["GET", "POST"])
+@login_required
+def payments():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    if request.method == "POST":
+        # permission: member or admin can record payments
+        if not ensure_role_at_least(company, "member"):
+            return redirect(url_for("dashboard"))
+
+        amount = float(request.form.get("amount", 0) or 0)
+        invoice_id = request.form.get("invoice_id", type=int)
+        customer_id = request.form.get("customer_id", type=int)
+        if amount <= 0:
+            flash("Le montant du paiement doit être supérieur à zéro.", "error")
+            return redirect(url_for("payments"))
+        payment = Payment(company_id=company.id, invoice_id=invoice_id, customer_id=customer_id, amount=amount, payment_method="bank")
+        db.session.add(payment)
+        db.session.commit()
+        flash("Paiement enregistré.", "success")
+        return redirect(url_for("payments"))
+
+    payment_list = Payment.query.filter_by(company_id=company.id).order_by(Payment.payment_date.desc()).all()
+    invoices_list = Invoice.query.filter_by(company_id=company.id).all()
+    customers_list = Customer.query.filter_by(company_id=company.id).all()
+    return render_template("payments.html", company=company, payments=payment_list, invoices=invoices_list, customers=customers_list)
+
+
+def get_account_statement_balances(company_id: int):
+    accounts = Account.query.filter_by(company_id=company_id).order_by(Account.account_code).all()
+    balances = {}
+    for account in accounts:
+        debit = (
+            db.session.query(func.coalesce(func.sum(JournalEntryLine.debit), 0.0))
+            .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
+            .filter(
+                JournalEntry.company_id == company_id,
+                JournalEntry.status == "posted",
+                JournalEntryLine.account_id == account.id,
+            )
+            .scalar()
+            or 0.0
+        )
+        credit = (
+            db.session.query(func.coalesce(func.sum(JournalEntryLine.credit), 0.0))
+            .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
+            .filter(
+                JournalEntry.company_id == company_id,
+                JournalEntry.status == "posted",
+                JournalEntryLine.account_id == account.id,
+            )
+            .scalar()
+            or 0.0
+        )
+        if account.account_class == "asset":
+            balance = float(debit) - float(credit)
+        elif account.account_class in {"liability", "equity", "income"}:
+            balance = float(credit) - float(debit)
+        elif account.account_class == "expense":
+            balance = float(debit) - float(credit)
+        else:
+            balance = 0.0
+        balances[account.id] = balance
+
+    bank_total = sum((bank.current_balance or 0.0) for bank in BankAccount.query.filter_by(company_id=company_id).all())
+    bank_account = Account.query.filter_by(company_id=company_id, account_code="1060").first()
+    if bank_account:
+        balances[bank_account.id] = bank_total
+
+    cash_total = sum(
+        balances.get(account.id, 0.0)
+        for account in accounts
+        if account.account_code in {"1010", "1060"}
+    )
+    if cash_total and bank_total:
+        bank_account = Account.query.filter_by(company_id=company_id, account_code="1060").first()
+        if bank_account:
+            balances[bank_account.id] = bank_total
+
+    return accounts, balances
+
+
+def verify_balance_sheet(company_id: int):
+    _, balances = get_account_statement_balances(company_id)
+    accounts = Account.query.filter_by(company_id=company_id).all()
+    assets = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "asset")
+    liabilities = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "liability")
+    equity_accounts_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "equity")
+
+    # compute current period net result from income and expense accounts
+    income_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "income")
+    expense_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "expense")
+    net_result = income_total - expense_total
+
+    # Total equity includes ledger equity accounts plus current period net result
+    equity = equity_accounts_total + net_result
+    total_rhs = liabilities + equity
+    delta = abs(assets - total_rhs)
+    return (delta <= 0.01, delta)
+
+
+def get_summary_totals(company_id: int):
+    accounts, balances = get_account_statement_balances(company_id)
+    asset_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "asset")
+    liability_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "liability")
+    equity_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "equity")
+    income_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "income")
+    expense_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "expense")
+    # Include current period net result in equity totals
+    net_result = income_total - expense_total
+    equity_total_including_result = equity_total + net_result
+    bank_total = sum((bank.current_balance or 0.0) for bank in BankAccount.query.filter_by(company_id=company_id).all())
+    if not bank_total:
+        bank_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_code in {"1010", "1060"})
+    vat_due = (
+        db.session.query(func.coalesce(func.sum(JournalEntryLine.credit), 0.0))
+        .select_from(JournalEntryLine)
+        .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
+        .join(Account, JournalEntryLine.account_id == Account.id)
+        .filter(
+            JournalEntry.company_id == company_id,
+            JournalEntry.status == "posted",
+            Account.account_code == "2210",
+        )
+        .scalar()
+        or 0.0
+    )
+
+    net_result = income_total - expense_total
+    return {
+        "assets": asset_total,
+        "liabilities": liability_total,
+        # equity returned now includes the current period net result for reporting consistency
+        "equity": (equity_total + net_result),
+        "income": income_total,
+        "expenses": expense_total,
+        "net_result": net_result,
+        "cash_total": bank_total,
+        "vat_due": vat_due,
+        "working_capital": asset_total - liability_total,
+        "margin_rate": ((net_result / income_total) * 100) if income_total else 0.0,
+    }
+
+
+def get_financial_statement_data(company_id: int):
+    company = Company.query.get(company_id)
+    if not company:
+        return {"balance_sheet": {"assets": [], "liabilities": [], "equity": []}, "pl": {"income": [], "expenses": []}, "cash_flow": [], "close_checklist": []}
+
+    accounts, account_balances = get_account_statement_balances(company_id)
+    bank_total = sum((bank.current_balance or 0.0) for bank in BankAccount.query.filter_by(company_id=company_id).all())
+
+    def account_value(account_class, selectors=None):
+        total = 0.0
+        for account in accounts:
+            if account.account_class != account_class:
+                continue
+            if selectors and account.account_type not in selectors:
+                continue
+            total += account_balances.get(account.id, 0.0)
+        return total
+
+    balance_sheet = {
+        "assets": [
+            {"label": "Trésorerie", "value": bank_total or account_value("asset", {"cash", "bank", "current_asset"})},
+            {"label": "Clients / créances", "value": account_value("asset", {"receivable"})},
+            {"label": "Immobilisations", "value": account_value("asset", {"fixed_asset", "non_current_asset"})},
+            {"label": "Total actifs", "value": account_value("asset")},
+        ],
+        "liabilities": [
+            {"label": "Dettes fournisseurs", "value": account_value("liability", {"current_liability", "payable"})},
+            {"label": "TVA à payer", "value": account_value("liability", {"tax"})},
+            {"label": "Autres passifs", "value": account_value("liability")},
+            {"label": "Total passifs", "value": account_value("liability")},
+        ],
+        "equity": [
+            {"label": "Capital", "value": account_value("equity", {"equity"})},
+            {"label": "Résultat net", "value": account_value("income") - account_value("expense")},
+            {"label": "Total capitaux propres", "value": account_value("equity") + (account_value("income") - account_value("expense"))},
+        ],
+    }
+
+    pl = {
+        "income": [
+            {"label": "Ventes / revenus", "value": account_value("income")},
+            {"label": "Autres produits", "value": 0.0},
+        ],
+        "expenses": [
+            {"label": "Achats / charges", "value": account_value("expense")},
+            {"label": "Dépenses opérationnelles", "value": 0.0},
+        ],
+        "net_result": account_value("income") - account_value("expense"),
+    }
+
+    cash_flow = [
+        {"label": "Solde bancaire", "value": bank_total},
+        {"label": "Flux nets opérationnels", "value": max(pl["net_result"], 0.0)},
+        {"label": "Disponibilités nettes", "value": bank_total + pl["net_result"]},
+    ]
+
+    close_checklist = [
+        {"label": "Mise à jour des écritures", "done": JournalEntry.query.filter_by(company_id=company_id).count() > 0},
+        {"label": "Vérification des soldes bancaires", "done": BankAccount.query.filter_by(company_id=company_id).count() > 0},
+        {"label": "Contrôle TVA / fiscalité", "done": any(account.account_code == "2210" for account in accounts)},
+        {"label": "Clôture du mois en cours", "done": JournalEntry.query.filter_by(company_id=company_id).count() >= 2},
+    ]
+
+    return {
+        "balance_sheet": balance_sheet,
+        "pl": pl,
+        "cash_flow": cash_flow,
+        "close_checklist": close_checklist,
+    }
+
+
+@app.route("/financial-statements")
+@login_required
+def financial_statements():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+    statements = get_financial_statement_data(company.id)
+    balance_ok, delta = verify_balance_sheet(company.id)
+    if not balance_ok:
+        flash(f"Contrôle d'intégrité comptable: écart de bilan de {delta:,.0f} XOF. Vérifiez les écritures avant clôture.", "error")
+    return render_template("financial_statements.html", company=company, statements=statements)
+
+
+@app.route("/reports")
+@login_required
+def reports():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    summary = get_summary_totals(company.id)
+    account_rows = []
+    for account in Account.query.filter_by(company_id=company.id).order_by(Account.account_code).all():
+        debit = (
+            db.session.query(func.coalesce(func.sum(JournalEntryLine.debit), 0.0))
+            .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
+            .filter(
+                JournalEntry.company_id == company.id,
+                JournalEntry.status == "posted",
+                JournalEntryLine.account_id == account.id,
+            )
+            .scalar()
+            or 0.0
+        )
+        credit = (
+            db.session.query(func.coalesce(func.sum(JournalEntryLine.credit), 0.0))
+            .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
+            .filter(
+                JournalEntry.company_id == company.id,
+                JournalEntry.status == "posted",
+                JournalEntryLine.account_id == account.id,
+            )
+            .scalar()
+            or 0.0
+        )
+        if account.account_class in {"asset"}:
+            balance = float(debit) - float(credit)
+        elif account.account_class in {"liability", "equity", "income"}:
+            balance = float(credit) - float(debit)
+        elif account.account_class == "expense":
+            balance = float(debit) - float(credit)
+        else:
+            balance = 0.0
+        account_rows.append({
+            "code": account.account_code,
+            "name": account.account_name,
+            "class": account.account_class,
+            "type": account.account_type,
+            "balance": balance,
+        })
+
+    return render_template("reports.html", company=company, summary=summary, account_rows=account_rows)
+
+
+@app.route("/reports/export.csv")
+@login_required
+def export_reports_csv():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return Response('No company', status=404)
+
+    summary = get_summary_totals(company.id)
+    si = StringIO()
+    writer = csv.writer(si)
+    writer.writerow(['metric', 'value'])
+    for key, value in [
+        ('assets', summary['assets']),
+        ('liabilities', summary['liabilities']),
+        ('equity', summary['equity']),
+        ('income', summary['income']),
+        ('expenses', summary['expenses']),
+        ('net_result', summary['net_result']),
+        ('cash_total', summary['cash_total']),
+        ('vat_due', summary['vat_due']),
+        ('working_capital', summary['working_capital']),
+    ]:
+        writer.writerow([key, value])
+    output = si.getvalue()
+    return Response(output, mimetype='text/csv', headers={"Content-Disposition": f"attachment;filename=ohada_report_{company.id}.csv"})
+
+
+@app.route("/period-close")
+@login_required
+def period_close():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    return render_template("period_close.html", company=company)
+
+
+@app.route("/year-end-closing")
+@login_required
+def year_end_closing():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    return render_template("year_end_closing.html", company=company)
+
+
+@app.route("/audit-trail")
+@login_required
+def audit_trail():
+    company = current_user.company or Company.query.first()
+    entries = JournalEntry.query.filter_by(company_id=company.id).order_by(JournalEntry.created_at.desc()).all() if company else []
+    return render_template("audit_trail.html", company=company, entries=entries)
+
+
+@app.route("/analytics")
+@login_required
+def analytics_dashboard():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    uploads = DataUpload.query.filter_by(company_id=company.id).order_by(DataUpload.uploaded_at.desc()).all()
+    selected = uploads[0] if uploads else None
+    selected_id = request.args.get("dataset_id", type=int)
+    if selected_id:
+        selected = DataUpload.query.filter_by(id=selected_id, company_id=company.id).first() or selected
+
+    selected_summary = {}
+    if selected:
+        try:
+            selected_summary = json.loads(selected.summary_json or "{}")
+        except Exception:
+            selected_summary = {}
+
+    return render_template("analytics.html", company=company, uploads=uploads, selected=selected, selected_summary=selected_summary)
+
+
+@app.route("/analytics/upload", methods=["POST"])
+@login_required
+def analytics_upload():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    upload_file = request.files.get("file")
+    if not upload_file or not upload_file.filename:
+        flash("Choisissez un fichier à importer pour démarrer l’analyse.", "error")
+        return redirect(url_for("analytics_dashboard"))
+
+    suffix = Path(upload_file.filename).suffix.lower()
+    file_type = {
+        ".csv": "csv",
+        ".xlsx": "excel",
+        ".xls": "excel",
+        ".json": "json",
+        ".pdf": "pdf",
+    }.get(suffix)
+    if file_type is None:
+        flash("Type de fichier non pris en charge. Utilisez CSV, Excel, JSON ou PDF.", "error")
+        return redirect(url_for("analytics_dashboard"))
+
+    upload_dir = Path(basedir) / "uploads" / str(company.id)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    saved_name = f"{datetime.utcnow().strftime('%Y%m%d%H%M%S')}_{Path(upload_file.filename).name}"
+    destination = upload_dir / saved_name
+    upload_file.seek(0)
+    upload_file.save(destination)
+
+    try:
+        upload_file.seek(0)
+        upload, analysis = _create_upload_record(company.id, upload_file, file_type, destination)
+        flash("Fichier importé et analyse générée avec succès.", "success")
+        return redirect(url_for("analytics_dashboard", dataset_id=upload.id))
+    except Exception as exc:
+        flash(f"Le fichier n’a pas pu être traité : {exc}", "error")
+        return redirect(url_for("analytics_dashboard"))
+
+
+@app.route("/analytics/<int:upload_id>")
+@login_required
+def analytics_detail(upload_id):
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    upload = DataUpload.query.filter_by(id=upload_id, company_id=company.id).first()
+    if not upload:
+        flash("Aucune donnée trouvée pour cette analyse.", "error")
+        return redirect(url_for("analytics_dashboard"))
+
+    selected_summary = json.loads(upload.summary_json or "{}") if upload.summary_json else {}
+    uploads = DataUpload.query.filter_by(company_id=company.id).order_by(DataUpload.uploaded_at.desc()).all()
+    return render_template("analytics.html", company=company, uploads=uploads, selected=upload, selected_summary=selected_summary)
+
+
+@app.route("/analytics/<int:upload_id>/ask", methods=["POST"])
+@login_required
+def analytics_ask(upload_id):
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    upload = DataUpload.query.filter_by(id=upload_id, company_id=company.id).first()
+    if not upload:
+        flash("Analyse introuvable.", "error")
+        return redirect(url_for("analytics_dashboard"))
+
+    question = request.form.get("question", "").strip()
+    if not question:
+        flash("Posez une question sur les données pour lancer l’analyse métier.", "error")
+        return redirect(url_for("analytics_detail", upload_id=upload.id))
+
+    file_path = Path(basedir) / "uploads" / str(company.id) / upload.saved_name
+    df = None
+    if file_path.exists():
+        extension = file_path.suffix.lower()
+        if extension == ".csv":
+            df = pd.read_csv(file_path) if pd is not None else None
+        elif extension in {".xlsx", ".xls"}:
+            df = pd.read_excel(file_path, engine="openpyxl") if pd is not None else None
+        elif extension == ".json":
+            df = pd.read_json(file_path) if pd is not None else None
+        elif extension == ".pdf":
+            if PdfReader is not None:
+                reader = PdfReader(str(file_path))
+                text = "\n".join(page.extract_text() or "" for page in reader.pages)
+                df = pd.DataFrame({"text": [line.strip() for line in text.splitlines() if line.strip()]})
+    if df is None:
+        flash("Le fichier n’a pas pu être relu pour répondre à la question.", "error")
+        return redirect(url_for("analytics_detail", upload_id=upload.id))
+
+    analysis = json.loads(upload.summary_json or "{}")
+    answer = _answer_question(question, analysis.get("analysis", {}), df)
+    flash(answer["answer"], "success")
+    return redirect(url_for("analytics_detail", upload_id=upload.id))
+
+
+@app.route("/analytics/<int:upload_id>/export")
+@login_required
+def analytics_export(upload_id):
+    company = current_user.company or Company.query.first()
+    if not company:
+        return redirect(url_for("add_company"))
+
+    upload = DataUpload.query.filter_by(id=upload_id, company_id=company.id).first()
+    if not upload:
+        return Response("Dataset not found", status=404)
+
+    payload = json.loads(upload.summary_json or "{}")
+    output = json.dumps(payload, indent=2, ensure_ascii=False)
+    return Response(output, mimetype="application/json", headers={"Content-Disposition": f"attachment; filename={upload.original_name}.analytics.json"})
+
+
+@app.errorhandler(404)
+def page_not_found(error):
+    return render_template("404.html"), 404
+
+
+@app.context_processor
+def inject_company():
+    company = current_user.company if hasattr(current_user, "is_authenticated") and current_user.is_authenticated else None
+    user_companies = get_user_companies(current_user) if hasattr(current_user, "is_authenticated") and current_user.is_authenticated else []
+    return {"active_company": company, "user_companies": user_companies}
+
+
+if __name__ == "__main__":
+    app.run(debug=True, host="0.0.0.0", port=int(os.getenv("PORT", "9000")))

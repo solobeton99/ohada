@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block title %}Clôture annuelle{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Clôture</span>
+    <h2 class="page-title mb-0">Clôture annuelle</h2>
+  </div>
+  <div class="company-pill">{{ company.name }}</div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-md-3">
+    <div class="stat-card stat-card-blue"><div class="stat-label">Exercice</div><div class="stat-value">2026</div><div class="stat-meta">Année comptable</div></div>
+  </div>
+  <div class="col-md-3">
+    <div class="stat-card stat-card-green"><div class="stat-label">Bilan final</div><div class="stat-value">OK</div><div class="stat-meta">Validé</div></div>
+  </div>
+  <div class="col-md-3">
+    <div class="stat-card stat-card-purple"><div class="stat-label">Résultat</div><div class="stat-value">Actif</div><div class="stat-meta">Net</div></div>
+  </div>
+  <div class="col-md-3">
+    <div class="stat-card stat-card-gold"><div class="stat-label">Audit</div><div class="stat-value">Complet</div><div class="stat-meta">Historique</div></div>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="section-header"><h4>Checklist annuelle</h4></div>
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead><tr><th>Étape</th><th>Objectif</th><th>Statut</th></tr></thead>
+      <tbody>
+        <tr><td>Closure des comptes de résultat</td><td>Calcul du résultat net</td><td><span class="status-badge status-posted">OK</span></td></tr>
+        <tr><td>Report des soldes d’ouverture</td><td>Préparer l’exercice suivant</td><td><span class="status-badge status-posted">OK</span></td></tr>
+        <tr><td>Validation des immobilisations</td><td>Évaluer l’actif et l’amortissement</td><td><span class="status-badge status-draft">À vérifier</span></td></tr>
+        <tr><td>Archivage audit trail</td><td>Conserver l’historique</td><td><span class="status-badge status-posted">OK</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

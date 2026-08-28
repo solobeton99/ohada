@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block title %}Add company{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-6">
+    <div class="card shadow-sm">
+      <div class="card-body p-4">
+        <h2 class="mb-3">Add company</h2>
+        <form method="post">
+          <div class="mb-3"><label class="form-label">Company name</label><input class="form-control" name="name" required></div>
+          <div class="mb-3">
+            <label class="form-label">Country</label>
+            <select class="form-select" name="country">
+              <option value="Côte d’Ivoire">Côte d’Ivoire</option>
+              <option value="Sénégal">Sénégal</option>
+              <option value="Cameroun">Cameroun</option>
+              <option value="Gabon">Gabon</option>
+              <option value="Mali">Mali</option>
+              <option value="Burkina Faso">Burkina Faso</option>
+              <option value="Bénin">Bénin</option>
+              <option value="Togo">Togo</option>
+              <option value="Niger">Niger</option>
+              <option value="République du Congo">République du Congo</option>
+              <option value="République démocratique du Congo">République démocratique du Congo</option>
+              <option value="Tchad">Tchad</option>
+              <option value="Comores">Comores</option>
+              <option value="République centrafricaine">République centrafricaine</option>
+              <option value="Guinée-Bissau">Guinée-Bissau</option>
+              <option value="Guinée équatoriale">Guinée équatoriale</option>
+            </select>
+          </div>
+          <div class="mb-3"><label class="form-label">Currency</label><input class="form-control" name="currency" value="XOF"></div>
+          <button type="submit" class="btn btn-primary">Save company</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

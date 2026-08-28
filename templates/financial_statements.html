@@ -1,0 +1,164 @@
+{% extends 'base.html' %}
+{% block title %}États financiers{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Finance</span>
+    <h2 class="page-title mb-0">États financiers OHADA</h2>
+  </div>
+  <div class="company-pill">{{ company.name }}</div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-md-4">
+    <div class="stat-card stat-card-blue">
+      <div class="stat-label">Bilan</div>
+      <div class="stat-value">{{ '%.2f'|format(statements.balance_sheet.assets[3].value) }}</div>
+      <div class="stat-meta">Total actifs</div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="stat-card stat-card-green">
+      <div class="stat-label">Passifs</div>
+      <div class="stat-value">{{ '%.2f'|format(statements.balance_sheet.liabilities[3].value) }}</div>
+      <div class="stat-meta">Total passifs</div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="stat-card stat-card-gold">
+      <div class="stat-label">Résultat net</div>
+      <div class="stat-value">{{ '%.2f'|format(statements.pl.net_result) }}</div>
+      <div class="stat-meta">Compte de résultat</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="section-card">
+      <div class="section-header"><h4>Bilan</h4></div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <thead>
+            <tr><th>Rubrique</th><th>Montant</th></tr>
+          </thead>
+          <tbody>
+            {% for item in statements.balance_sheet.assets %}
+              <tr>
+                <td>{{ item.label }}</td>
+                <td>{{ '%.2f'|format(item.value) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="section-card">
+      <div class="section-header"><h4>Passifs et capitaux propres</h4></div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <thead>
+            <tr><th>Rubrique</th><th>Montant</th></tr>
+          </thead>
+          <tbody>
+            {% for item in statements.balance_sheet.liabilities %}
+              <tr>
+                <td>{{ item.label }}</td>
+                <td>{{ '%.2f'|format(item.value) }}</td>
+              </tr>
+            {% endfor %}
+            {% for item in statements.balance_sheet.equity %}
+              <tr>
+                <td>{{ item.label }}</td>
+                <td>{{ '%.2f'|format(item.value) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="section-card">
+      <div class="section-header"><h4>Compte de résultat</h4></div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <thead>
+            <tr><th>Rubrique</th><th>Montant</th></tr>
+          </thead>
+          <tbody>
+            {% for item in statements.pl.income %}
+              <tr>
+                <td>{{ item.label }}</td>
+                <td>{{ '%.2f'|format(item.value) }}</td>
+              </tr>
+            {% endfor %}
+            {% for item in statements.pl.expenses %}
+              <tr>
+                <td>{{ item.label }}</td>
+                <td>{{ '%.2f'|format(item.value) }}</td>
+              </tr>
+            {% endfor %}
+            <tr class="fw-bold">
+              <td>Résultat net</td>
+              <td>{{ '%.2f'|format(statements.pl.net_result) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="section-card">
+      <div class="section-header"><h4>Flux de trésorerie</h4></div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <thead>
+            <tr><th>Indicateur</th><th>Montant</th></tr>
+          </thead>
+          <tbody>
+            {% for item in statements.cash_flow %}
+              <tr>
+                <td>{{ item.label }}</td>
+                <td>{{ '%.2f'|format(item.value) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="section-header"><h4>Checklist de clôture mensuelle</h4></div>
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead>
+        <tr><th>Tâche</th><th>Statut</th></tr>
+      </thead>
+      <tbody>
+        {% for item in statements.close_checklist %}
+          <tr>
+            <td>{{ item.label }}</td>
+            <td>
+              {% if item.done %}
+                <span class="status-badge status-posted">OK</span>
+              {% else %}
+                <span class="status-badge status-draft">À faire</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

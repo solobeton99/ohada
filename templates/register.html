@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+{% block title %}Créer un compte{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-xl-8">
+    <div class="card shadow-sm">
+      <div class="card-body p-4 p-lg-5">
+        <h2 class="mb-3">Créer votre compte</h2>
+        <p class="text-muted mb-4">Choisissez un plan dès l’inscription. Vous pouvez ensuite passer à un niveau supérieur à tout moment.</p>
+
+        <form method="post">
+          <div class="row g-3 mb-4">
+            <div class="col-md-6">
+              <label for="name" class="form-label">Nom complet</label>
+              <input type="text" class="form-control" id="name" name="name" required>
+            </div>
+            <div class="col-md-6">
+              <label for="email" class="form-label">Email</label>
+              <input type="email" class="form-control" id="email" name="email" required>
+            </div>
+            <div class="col-md-6">
+              <label for="password" class="form-label">Mot de passe</label>
+              <input type="password" class="form-control" id="password" name="password" required>
+            </div>
+            <div class="col-md-6">
+              <label for="confirm_password" class="form-label">Confirmer le mot de passe</label>
+              <input type="password" class="form-control" id="confirm_password" name="confirm_password" required>
+            </div>
+          </div>
+
+          <div class="mb-4">
+            <label class="form-label d-block mb-3">Choisir un plan</label>
+            <div class="row g-3">
+              {% for plan in plans %}
+                {% set plan_name = plan.display_name or plan.name %}
+                <div class="col-md-4">
+                  <label class="plan-option {% if selected_plan_name == plan.name %}selected{% endif %}">
+                    <input type="radio" name="plan" value="{{ plan.name }}" {% if selected_plan_name == plan.name or (not selected_plan_name and loop.first) %}checked{% endif %}>
+                    <div class="plan-option-header">
+                      <span class="plan-option-name">{{ plan_name }}</span>
+                      <span class="plan-option-price">{{ '0' if plan.price_monthly == 0 else ('%.0f'|format(plan.price_monthly)) }} FCFA</span>
+                    </div>
+                    <div class="plan-option-meta">
+                      {% if plan.price_monthly == 0 %}
+                        <span>Jusqu’à 25 transactions</span>
+                      {% else %}
+                        <span>{{ plan.max_companies }} sociétés</span>
+                      {% endif %}
+                    </div>
+                    <ul class="plan-option-features">
+                      {% if plan.name == 'Free' %}
+                        <li>1 société</li>
+                        <li>Dashboard de base</li>
+                        <li>Support communautaire</li>
+                      {% elif plan.name == 'Standard' %}
+                        <li>Multi-entreprises</li>
+                        <li>Banque & factures</li>
+                        <li>Reporting avancé</li>
+                      {% else %}
+                        <li>Analytics & IA</li>
+                        <li>Modules premium</li>
+                        <li>Support dédié</li>
+                      {% endif %}
+                    </ul>
+                  </label>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+
+          {% if invite_token %}
+            <input type="hidden" name="invite_token" value="{{ invite_token }}">
+          {% endif %}
+          <button type="submit" class="btn btn-primary w-100 btn-lg">Créer mon compte</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,122 @@
+{% extends 'base.html' %}
+{% block title %}Rapports OHADA{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Rapports</span>
+    <h2 class="page-title mb-0">Rapports financiers OHADA</h2>
+  </div>
+  <a href="{{ url_for('export_reports_csv') }}" class="btn btn-primary">Exporter CSV</a>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-md-3">
+    <div class="stat-card stat-card-blue">
+      <div class="stat-label">Actifs</div>
+      <div class="stat-value">{{ '%.2f'|format(summary.assets) }}</div>
+      <div class="stat-meta">FCFA</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="stat-card stat-card-green">
+      <div class="stat-label">Passifs</div>
+      <div class="stat-value">{{ '%.2f'|format(summary.liabilities) }}</div>
+      <div class="stat-meta">FCFA</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="stat-card stat-card-purple">
+      <div class="stat-label">Capitaux propres</div>
+      <div class="stat-value">{{ '%.2f'|format(summary.equity) }}</div>
+      <div class="stat-meta">FCFA</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="stat-card stat-card-gold">
+      <div class="stat-label">Résultat net</div>
+      <div class="stat-value">{{ '%.2f'|format(summary.net_result) }}</div>
+      <div class="stat-meta">FCFA</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="section-card">
+      <div class="section-header d-flex justify-content-between align-items-center">
+        <h4>Indicateurs de santé financière</h4>
+      </div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <tbody>
+            <tr><th scope="row">Trésorerie</th><td>{{ '%.2f'|format(summary.cash_total) }}</td></tr>
+            <tr><th scope="row">TVA à payer</th><td>{{ '%.2f'|format(summary.vat_due) }}</td></tr>
+            <tr><th scope="row">Capital de travail</th><td>{{ '%.2f'|format(summary.working_capital) }}</td></tr>
+            <tr><th scope="row">Marge nette</th><td>{{ '%.2f'|format(summary.margin_rate) }} %</td></tr>
+            <tr><th scope="row">Revenus</th><td>{{ '%.2f'|format(summary.income) }}</td></tr>
+            <tr><th scope="row">Dépenses</th><td>{{ '%.2f'|format(summary.expenses) }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="section-card">
+      <div class="section-header d-flex justify-content-between align-items-center">
+        <h4>État synthétique</h4>
+      </div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <thead>
+            <tr>
+              <th>Compte</th>
+              <th>Classe</th>
+              <th>Solde</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in account_rows[:8] %}
+              <tr>
+                <td>{{ row.code }} · {{ row.name }}</td>
+                <td>{{ row.class|account_class_label }}</td>
+                <td>{{ '%.2f'|format(row.balance) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="section-header d-flex justify-content-between align-items-center">
+    <h4>Balance de vérification</h4>
+  </div>
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Compte</th>
+          <th>Classe</th>
+          <th>Type</th>
+          <th>Solde</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in account_rows %}
+          <tr>
+            <td>{{ row.code }}</td>
+            <td>{{ row.name }}</td>
+            <td>{{ row.class|account_class_label }}</td>
+            <td>{{ row.type|account_type_label }}</td>
+            <td>{{ '%.2f'|format(row.balance) }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

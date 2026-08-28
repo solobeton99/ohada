@@ -1,0 +1,214 @@
+{% extends 'base.html' %}
+{% block title %}Analytics & IA{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Data Science</span>
+    <h2 class="page-title mb-0">Business Analytics & IA</h2>
+  </div>
+  <div class="company-pill">{{ company.name }}</div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-4">
+    <div class="section-card h-100">
+      <div class="section-header"><h4>Importer un dataset</h4></div>
+      <form action="{{ url_for('analytics_upload') }}" method="post" enctype="multipart/form-data" class="mt-3">
+        <div class="mb-3">
+          <input class="form-control" type="file" name="file" accept=".csv,.xlsx,.xls,.json,.pdf" required>
+        </div>
+        <div class="text-muted small mb-3">Formats pris en charge : CSV, Excel, JSON, PDF</div>
+        <button class="btn btn-primary w-100" type="submit">Analyser le fichier</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="section-card h-100">
+      <div class="section-header d-flex justify-content-between align-items-center">
+        <h4>Jeux de données</h4>
+      </div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <thead>
+            <tr>
+              <th>Nom</th>
+              <th>Type</th>
+              <th>Lignes</th>
+              <th>Colonnes</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in uploads %}
+              <tr>
+                <td><a href="{{ url_for('analytics_detail', upload_id=item.id) }}">{{ item.original_name }}</a></td>
+                <td>{{ item.file_type|upper }}</td>
+                <td>{{ item.row_count }}</td>
+                <td>{{ item.column_count }}</td>
+                <td><span class="status-badge status-posted">{{ item.status }}</span></td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="5" class="text-center text-muted py-3">Aucun dataset importé pour le moment.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if selected %}
+  {% set analysis = selected_summary.get('analysis', {}) if selected_summary else {} %}
+  {% set profile = analysis.get('profile', {}) if analysis else {} %}
+  {% set kpis = analysis.get('kpis', []) if analysis else [] %}
+  {% set insights = analysis.get('insights', []) if analysis else [] %}
+  {% set charts = analysis.get('charts', []) if analysis else [] %}
+
+  <div class="row g-4 mb-4">
+    {% for kpi in kpis[:4] %}
+      <div class="col-md-3">
+        <div class="stat-card stat-card-blue">
+          <div class="stat-label">{{ kpi.label }}</div>
+          <div class="stat-value">{{ '%.2f'|format(kpi.value) }}</div>
+          <div class="stat-meta">Δ {{ '%.2f'|format(kpi.delta) }}%</div>
+        </div>
+      </div>
+    {% else %}
+      <div class="col-md-3">
+        <div class="stat-card stat-card-green">
+          <div class="stat-label">Lignes</div>
+          <div class="stat-value">{{ profile.get('row_count', 0) }}</div>
+          <div class="stat-meta">Observations</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="stat-card stat-card-purple">
+          <div class="stat-label">Colonnes</div>
+          <div class="stat-value">{{ profile.get('column_count', 0) }}</div>
+          <div class="stat-meta">Variables</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="stat-card stat-card-gold">
+          <div class="stat-label">Qualité</div>
+          <div class="stat-value">{{ profile.get('quality_score', 0) }}</div>
+          <div class="stat-meta">Score</div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <div class="section-card">
+        <div class="section-header d-flex justify-content-between align-items-center">
+          <h4>Profil du dataset</h4>
+          <a class="btn btn-outline-primary btn-sm" href="{{ url_for('analytics_export', upload_id=selected.id) }}">Exporter JSON</a>
+        </div>
+        <div class="table-wrap mt-3">
+          <table class="table modern-table">
+            <thead><tr><th>Champ</th><th>Valeur</th></tr></thead>
+            <tbody>
+              <tr><td>Lignes</td><td>{{ profile.get('row_count', 0) }}</td></tr>
+              <tr><td>Colonnes</td><td>{{ profile.get('column_count', 0) }}</td></tr>
+              <tr><td>Score qualité</td><td>{{ profile.get('quality_score', 0) }} / 100</td></tr>
+              <tr><td>Lignes dupliquées</td><td>{{ profile.get('duplicate_rows', 0) }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="section-card">
+        <div class="section-header"><h4>AI Analyst</h4></div>
+        <form action="{{ url_for('analytics_ask', upload_id=selected.id) }}" method="post" class="mt-3">
+          <div class="mb-3">
+            <textarea class="form-control" name="question" rows="4" placeholder="Ex: Quel produit est le plus rentable ? Pourquoi la revenue a chuté en Mars ? Prévision de ventes sur 6 mois ?"></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Poser une question</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-4 mb-4">
+    {% if charts %}
+      {% for chart in charts[:2] %}
+        <div class="col-lg-6">
+          <div class="section-card">
+            <div class="section-header"><h4>{{ chart.title }}</h4></div>
+            <div class="mt-3">
+              <canvas id="chart-{{ loop.index }}" height="160"></canvas>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-6">
+      <div class="section-card">
+        <div class="section-header"><h4>Insights métiers</h4></div>
+        <ul class="check-list mt-3">
+          {% for insight in insights %}
+            <li>{{ insight }}</li>
+          {% else %}
+            <li>Aucun insight généré pour ce dataset.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="section-card">
+        <div class="section-header"><h4>Problèmes de qualité détectés</h4></div>
+        <ul class="check-list mt-3">
+          {% for issue in profile.get('quality_issues', []) %}
+            <li>{{ issue }}</li>
+          {% else %}
+            <li>Aucun problème de qualité n’a été détecté.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% block scripts %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script>
+    (function () {
+      if (window.__ohadaAnalyticsChartLoaded) return;
+      window.__ohadaAnalyticsChartLoaded = true;
+
+      const chartData = {{ (selected_summary.get('analysis', {}).get('charts', []) if selected_summary else [])|tojson }};
+      if (Array.isArray(chartData) && chartData.length > 0) {
+        chartData.forEach((chart, index) => {
+          const ctx = document.getElementById('chart-' + (index + 1));
+          if (!ctx || !chart.series || !chart.series.length) return;
+          new Chart(ctx, {
+            type: chart.type === 'line' ? 'line' : (chart.type === 'doughnut' ? 'doughnut' : 'bar'),
+            data: {
+              labels: chart.labels || [],
+              datasets: chart.series.map((serie) => ({
+                label: serie.name,
+                data: serie.data,
+                borderColor: '#2d67f6',
+                backgroundColor: chart.type === 'doughnut' ? ['#2d67f6', '#1faa79', '#f59e0b', '#7a5af8'] : 'rgba(45,103,246,0.18)',
+                tension: 0.25,
+                fill: chart.type !== 'doughnut'
+              }))
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: chart.type !== 'doughnut' } } }
+          });
+        });
+      }
+    })();
+  </script>
+{% endblock %}
+{% endblock %}

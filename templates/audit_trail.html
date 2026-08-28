@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}Audit trail{% endblock %}
+{% block content %}
+<h2 class="mb-3">Audit Trail</h2>
+<table class="table table-striped table-bordered">
+  <thead><tr><th>Reference</th><th>Journal</th><th>Created by</th><th>Status</th><th>Posted</th></tr></thead>
+  <tbody>
+    {% for entry in entries %}
+      <tr><td>{{ entry.reference }}</td><td>{{ entry.journal.name }}</td><td>{{ entry.created_by }}</td><td>{{ entry.status }}</td><td>{{ entry.posted_at }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
