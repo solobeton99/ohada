@@ -123,3 +123,35 @@ def test_self_service_signup_is_not_a_platform_admin(client):
 
     resp = client.get("/admin/users", follow_redirects=True)
     assert b"Seuls les administrateurs peuvent g\xc3\xa9rer les utilisateurs." in resp.data
+
+
+def test_company_founder_becomes_its_admin(client):
+    """Regression: creating an additional company (e.g. a Premium user with
+    several companies) must make the creator its admin, not a plain member —
+    otherwise they can't manage their own team/invites on that company."""
+    _register(client, "Grace Owner", "grace.tenant.test@example.com")
+
+    with app_module.app.app_context():
+        user = app_module.User.query.filter_by(email="grace.tenant.test@example.com").first()
+        # Give her enough headroom to add a second company for this test.
+        premium = app_module.MembershipPlan.query.filter_by(name="Premium").first()
+        user.membership_plan_id = premium.id if premium else user.membership_plan_id
+        app_module.db.session.commit()
+
+    resp = client.post(
+        "/companies/add",
+        data={"name": "Grace Second Co", "country": "CI", "currency": "XOF"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+
+    with app_module.app.app_context():
+        user = app_module.User.query.filter_by(email="grace.tenant.test@example.com").first()
+        second_co = app_module.Company.query.filter_by(name="Grace Second Co").first()
+        assert second_co is not None
+        membership = app_module.UserCompany.query.filter_by(user_id=user.id, company_id=second_co.id).first()
+        assert membership is not None
+        assert membership.role == "admin"
+
+    resp = client.get("/team", follow_redirects=True)
+    assert b"Permission refus\xc3\xa9e" not in resp.data

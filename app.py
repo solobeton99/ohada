@@ -2197,7 +2197,7 @@ def add_company():
         db.session.add(company)
         db.session.flush()
         add_default_accounts(company)
-        ensure_user_company_membership(current_user, company)
+        ensure_user_company_membership(current_user, company, role="admin")
         current_user.company_id = company.id
         db.session.commit()
         flash("Company created successfully.", "success")
