@@ -535,6 +535,12 @@ def create_app() -> Flask:
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key")
     app.config["SQLALCHEMY_DATABASE_URI"] = get_database_uri()
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    # Serverless functions reuse warm containers (and their connection pool)
+    # across invocations. Without pre_ping, a connection the remote MySQL
+    # server (or a NAT/firewall in between) silently closed while the
+    # container was idle causes the next request to fail with "MySQL server
+    # has gone away" instead of transparently reconnecting.
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
 
     db.init_app(app)
     login_manager.init_app(app)
