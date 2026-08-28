@@ -324,6 +324,12 @@ body {
   margin: 0;
 }
 
+/* Longer headings need a smaller ceiling to stay on one line at common
+   desktop widths instead of wrapping awkwardly. */
+.section-heading h2.section-heading-tight {
+  font-size: clamp(1.4rem, 2.6vw, 2.1rem);
+}
+
 .feature-card {
   background: rgba(255,255,255,0.82);
   border: 1px solid var(--border-soft);
