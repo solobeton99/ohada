@@ -1,0 +1,12 @@
+.git
+.env
+.env.example
+.gitignore
+.claude
+__pycache__
+.pytest_cache
+tests
+ohada_app.db
+pytest.ini
+README.md
+uploads
