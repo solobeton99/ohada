@@ -110,6 +110,21 @@
             <input class="form-control" type="text" name="openai_model" value="{{ settings.openai_model }}">
           </div>
 
+          <div class="col-12 mt-4">
+            <h3 class="mb-3">Contact</h3>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label">Numéro WhatsApp</label>
+            <input class="form-control" type="text" placeholder="+225 07 00 00 00 00" name="whatsapp_number" value="{{ settings.whatsapp_number }}">
+            <div class="form-text">Avec l'indicatif pays. Si renseigné, un bouton WhatsApp flottant apparaît sur tout le site.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">E-mail de notification (formulaire de contact)</label>
+            <input class="form-control" type="email" placeholder="contact@ohada360.com" name="contact_notify_email" value="{{ settings.contact_notify_email }}">
+            <div class="form-text">Reçoit une copie de chaque message envoyé depuis la page /contact.</div>
+          </div>
+
           <div class="col-12 mt-3">
             <button class="btn btn-primary" type="submit">Enregistrer les réglages</button>
           </div>

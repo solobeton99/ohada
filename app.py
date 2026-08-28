@@ -445,6 +445,18 @@ class DataUpload(db.Model):
     company = db.relationship("Company", backref="data_uploads")
 
 
+class ContactMessage(db.Model):
+    __tablename__ = "contact_messages"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(180), nullable=False)
+    email = db.Column(db.String(180), nullable=False)
+    company_name = db.Column(db.String(180), default="")
+    message = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    emailed = db.Column(db.Boolean, default=False)
+
+
 def ensure_schema_compatibility() -> None:
     with db.engine.begin() as conn:
         user_columns = conn.execute(text("PRAGMA table_info(users)")).fetchall()
@@ -621,6 +633,35 @@ def set_setting(key: str, value: str) -> None:
     else:
         setting.value = str(value)
     db.session.commit()
+
+
+def send_email(to_email: str, subject: str, body: str) -> bool:
+    """Send a plain-text email via the SMTP settings configured in Admin
+    Settings. Returns False (never raises) if SMTP isn't configured or the
+    send fails, so callers can fall back gracefully."""
+    smtp_host = get_setting("smtp_host", "")
+    smtp_from = get_setting("smtp_from_email", "")
+    smtp_port = int(get_setting("smtp_port", "587") or 587)
+    smtp_user = get_setting("smtp_username", "")
+    smtp_pass = get_setting("smtp_password", "")
+    if not (smtp_host and smtp_from and to_email):
+        return False
+    try:
+        import smtplib
+        from email.message import EmailMessage
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = smtp_from
+        msg["To"] = to_email
+        msg.set_content(body)
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as s:
+            if smtp_user and smtp_pass:
+                s.starttls()
+                s.login(smtp_user, smtp_pass)
+            s.send_message(msg)
+        return True
+    except Exception:
+        return False
 
 
 def get_user_companies(user):
@@ -1248,6 +1289,10 @@ def seed_data(app: Flask) -> None:
         set_setting("openai_api_key", "")
     if not AppSetting.query.filter_by(key="openai_model").first():
         set_setting("openai_model", "gpt-4o-mini")
+    if not AppSetting.query.filter_by(key="whatsapp_number").first():
+        set_setting("whatsapp_number", "+447846894377")
+    if not AppSetting.query.filter_by(key="contact_notify_email").first():
+        set_setting("contact_notify_email", "")
 
     company = Company.query.first()
     if company is None:
@@ -1492,6 +1537,37 @@ def privacy():
 @app.route("/features")
 def features():
     return render_template("features.html")
+
+
+@app.route("/contact", methods=["GET", "POST"])
+def contact():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip()
+        company_name = request.form.get("company", "").strip()
+        message = request.form.get("message", "").strip()
+
+        if not name or not email or not message or "@" not in email:
+            flash("Merci de renseigner votre nom, un e-mail valide et votre message.", "error")
+            return render_template("contact.html", form_data=request.form)
+
+        contact_message = ContactMessage(name=name, email=email, company_name=company_name, message=message)
+        db.session.add(contact_message)
+        db.session.commit()
+
+        notify_email = get_setting("contact_notify_email", "")
+        sent = send_email(
+            notify_email,
+            f"Nouveau message de contact — {name}",
+            f"Nom: {name}\nE-mail: {email}\nSociété: {company_name or '—'}\n\nMessage:\n{message}",
+        ) if notify_email else False
+        contact_message.emailed = sent
+        db.session.commit()
+
+        flash("Merci, votre message a bien été reçu. Notre équipe vous répondra sous peu.", "success")
+        return redirect(url_for("contact"))
+
+    return render_template("contact.html", form_data=None)
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -2083,9 +2159,13 @@ def admin_settings():
             "smtp_from_email",
             "openai_api_key",
             "openai_model",
+            "contact_notify_email",
         ]:
             value = request.form.get(key, "")
             set_setting(key, value)
+
+        whatsapp_number = request.form.get("whatsapp_number", "").strip()
+        set_setting("whatsapp_number", whatsapp_number)
 
         db.session.commit()
         flash("Les réglages du SaaS ont été mis à jour.", "success")
@@ -2099,6 +2179,8 @@ def admin_settings():
         "smtp_from_email": get_setting("smtp_from_email"),
         "openai_api_key": get_setting("openai_api_key"),
         "openai_model": get_setting("openai_model", "gpt-4o-mini"),
+        "whatsapp_number": get_setting("whatsapp_number"),
+        "contact_notify_email": get_setting("contact_notify_email"),
     }
     return render_template("admin_settings.html", plans=plans, settings=settings)
 
@@ -2234,30 +2316,11 @@ def invite_member():
     invite_link = url_for('invite_accept', token=token, _external=True)
 
     # Try to send email if SMTP configured, otherwise show the link in the UI (fallback)
-    smtp_host = get_setting('smtp_host', '')
-    smtp_from = get_setting('smtp_from_email', '')
-    smtp_port = int(get_setting('smtp_port', '587') or 587)
-    smtp_user = get_setting('smtp_username', '')
-    smtp_pass = get_setting('smtp_password', '')
-    sent = False
-    if smtp_host and smtp_from:
-        try:
-            import smtplib
-            from email.message import EmailMessage
-            msg = EmailMessage()
-            msg['Subject'] = f"Invitation à rejoindre {company.name} sur OHADA360"
-            msg['From'] = smtp_from
-            msg['To'] = email
-            msg.set_content(f"Vous avez été invité(e) à rejoindre la société {company.name} sur OHADA360. Pour accepter, suivez ce lien:\n\n{invite_link}\n\nCe lien expire le {inv.expires_at}.")
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as s:
-                if smtp_user and smtp_pass:
-                    s.starttls()
-                    s.login(smtp_user, smtp_pass)
-                s.send_message(msg)
-            sent = True
-        except Exception as e:
-            # Do not fail the request if email fails — show link instead
-            sent = False
+    sent = send_email(
+        email,
+        f"Invitation à rejoindre {company.name} sur OHADA360",
+        f"Vous avez été invité(e) à rejoindre la société {company.name} sur OHADA360. Pour accepter, suivez ce lien:\n\n{invite_link}\n\nCe lien expire le {inv.expires_at}.",
+    )
 
     if sent:
         flash(f"Invitation envoyée par e-mail à {email}.", 'success')
@@ -3125,6 +3188,13 @@ def inject_company():
     company = current_user.company if hasattr(current_user, "is_authenticated") and current_user.is_authenticated else None
     user_companies = get_user_companies(current_user) if hasattr(current_user, "is_authenticated") and current_user.is_authenticated else []
     return {"active_company": company, "user_companies": user_companies}
+
+
+@app.context_processor
+def inject_whatsapp():
+    raw_number = get_setting("whatsapp_number", "")
+    digits_only = "".join(ch for ch in raw_number if ch.isdigit())
+    return {"whatsapp_number": digits_only, "whatsapp_display": raw_number}
 
 
 if __name__ == "__main__":

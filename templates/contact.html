@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}Contact{% endblock %}
+{% block content %}
+<section class="feature-page">
+  <div class="section-heading text-center mb-5">
+    <span class="eyebrow">Contact</span>
+    <h2 class="section-heading-tight">Parlons de vos besoins financiers.</h2>
+  </div>
+
+  <div class="row g-4 justify-content-center">
+    <div class="col-lg-4">
+      <div class="feature-card h-100">
+        <h4>Nos coordonnées</h4>
+        <p>Notre équipe répond généralement sous 24h ouvrées.</p>
+        <ul class="contact-info-list">
+          <li>
+            <strong>E-mail</strong>
+            <a href="mailto:support@ohada360.com">support@ohada360.com</a>
+          </li>
+          {% if whatsapp_number %}
+          <li>
+            <strong>WhatsApp</strong>
+            <a href="https://wa.me/{{ whatsapp_number }}" target="_blank" rel="noopener">{{ whatsapp_display }}</a>
+          </li>
+          {% endif %}
+          <li>
+            <strong>Zone couverte</strong>
+            <span>Les 17 pays de l’espace OHADA</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="col-lg-7">
+      <div class="section-card">
+        <form method="post">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label">Nom complet</label>
+              <input class="form-control" type="text" name="name" value="{{ form_data.name if form_data else '' }}" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">E-mail</label>
+              <input class="form-control" type="email" name="email" value="{{ form_data.email if form_data else '' }}" required>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Société (facultatif)</label>
+              <input class="form-control" type="text" name="company" value="{{ form_data.company if form_data else '' }}">
+            </div>
+            <div class="col-12">
+              <label class="form-label">Message</label>
+              <textarea class="form-control" name="message" rows="5" required>{{ form_data.message if form_data else '' }}</textarea>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg mt-4">Envoyer le message</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
