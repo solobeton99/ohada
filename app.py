@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta
+import calendar
+from datetime import date, datetime, timedelta
 from io import BytesIO, StringIO
 from pathlib import Path
 import secrets
@@ -29,6 +30,11 @@ try:
     from pypdf import PdfReader
 except Exception:  # pragma: no cover
     PdfReader = None
+
+try:
+    import requests
+except Exception:  # pragma: no cover
+    requests = None
 
 basedir = os.path.abspath(os.path.dirname(__file__))
 
@@ -979,7 +985,83 @@ def _generate_analysis(df):
     }
 
 
-def _answer_question(question, analysis, df):
+def _call_openai_chat(api_key: str, model: str, system_prompt: str, user_prompt: str) -> str:
+    """Raw call to the OpenAI Chat Completions API. Raises on any failure
+    (network error, timeout, bad key, non-2xx) so the caller can fall back."""
+    if requests is None:
+        raise RuntimeError("Le module 'requests' n'est pas disponible dans cet environnement.")
+    response = requests.post(
+        "https://api.openai.com/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={
+            "model": model or "gpt-4o-mini",
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0.2,
+            "max_tokens": 500,
+        },
+        timeout=20,
+    )
+    response.raise_for_status()
+    data = response.json()
+    return data["choices"][0]["message"]["content"].strip()
+
+
+def _build_dataset_context(analysis, df, max_rows: int = 20, max_chars: int = 4000) -> str:
+    """Compact textual summary of the uploaded dataset (profile, insights,
+    KPIs, and a row sample) used to ground the LLM's answer in the actual
+    uploaded data instead of letting it hallucinate."""
+    profile = analysis.get("profile", {}) or {}
+    parts = [
+        f"Colonnes ({profile.get('column_count', len(df.columns))}): {', '.join(str(c) for c in df.columns)}",
+        f"Nombre de lignes: {profile.get('row_count', len(df))}",
+    ]
+    if analysis.get("kpis"):
+        kpi_lines = "; ".join(f"{k['label']}={k['value']}" for k in analysis["kpis"])
+        parts.append(f"Indicateurs calculés: {kpi_lines}")
+    if analysis.get("insights"):
+        parts.append("Observations déjà générées: " + " | ".join(analysis["insights"]))
+    try:
+        sample_csv = df.head(max_rows).to_csv(index=False)
+    except Exception:
+        sample_csv = ""
+    parts.append("Échantillon de données (CSV):\n" + sample_csv)
+    context = "\n".join(parts)
+    return context[:max_chars]
+
+
+def _answer_question_llm(question, analysis, df, api_key, model):
+    context = _build_dataset_context(analysis, df)
+    system_prompt = (
+        "Tu es un analyste financier et data analyst pour une PME utilisant un logiciel de comptabilité "
+        "OHADA/SYSCOHADA. Réponds en français, de façon concise (5 phrases maximum), en te basant "
+        "STRICTEMENT sur les données fournies ci-dessous. Si les données ne permettent pas de répondre "
+        "avec certitude, dis-le clairement plutôt que d'inventer un chiffre."
+    )
+    user_prompt = f"Données disponibles:\n{context}\n\nQuestion de l'utilisateur: {question}"
+    answer_text = _call_openai_chat(api_key, model, system_prompt, user_prompt)
+    return {"answer": answer_text, "supporting_chart": None, "source": "ia"}
+
+
+def _answer_question(question, analysis, df, api_key: str = "", model: str = ""):
+    """Answer a natural-language question about an uploaded dataset. Uses a
+    real LLM call when an OpenAI API key is configured in Admin Settings;
+    otherwise (or if the call fails for any reason — no network, bad key,
+    rate limit) falls back to the deterministic keyword heuristic below so
+    the feature never breaks, it just gets less capable."""
+    if api_key:
+        try:
+            return _answer_question_llm(question, analysis, df, api_key, model)
+        except Exception:
+            pass
+    result = _answer_question_heuristic(question, analysis, df)
+    result["source"] = "heuristique"
+    return result
+
+
+def _answer_question_heuristic(question, analysis, df):
     question_lower = question.lower()
     numeric_cols = _extract_numeric_targets(df)
     result = {
@@ -1659,36 +1741,33 @@ def add_bank_account():
 
 
 # ----------------- Chart data endpoints -----------------
-@app.route('/api/charts/revenue')
-@login_required
-def chart_revenue():
-    # Returns revenue and expense totals for the last 12 months
-    from datetime import date
+def get_monthly_revenue_expense_series(company_id: int, months_count: int = 12) -> dict:
+    """Revenue and expense totals per calendar month, for the last
+    `months_count` months, computed straight from posted journal entry
+    lines. Single source of truth shared by the dashboard chart API and the
+    ledger-native analytics view."""
     today = datetime.utcnow().date()
     labels = []
     revenue = []
     expenses = []
-    # build last 12 month periods using arithmetic
-    import calendar
     months = []
-    for i in range(11, -1, -1):
+    for i in range(months_count - 1, -1, -1):
         m = (today.month - i - 1) % 12 + 1
         y = today.year + ((today.month - i - 1) // 12)
         months.append((y, m))
-    
+
     for y, m in months:
         labels.append(f"{y}-{m:02d}")
         start = date(y, m, 1)
         last_day = calendar.monthrange(y, m)[1]
         end = date(y, m, last_day)
 
-        # revenue: sum of credits on income accounts for posted entries
         rev_q = (
             db.session.query(func.coalesce(func.sum(JournalEntryLine.credit), 0))
             .select_from(JournalEntryLine)
             .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
             .join(Account, JournalEntryLine.account_id == Account.id)
-            .filter(JournalEntry.company_id == current_user.company_id,
+            .filter(JournalEntry.company_id == company_id,
                     JournalEntry.status == 'posted',
                     Account.account_class == 'income',
                     JournalEntry.entry_date >= start,
@@ -1701,7 +1780,7 @@ def chart_revenue():
             .select_from(JournalEntryLine)
             .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
             .join(Account, JournalEntryLine.account_id == Account.id)
-            .filter(JournalEntry.company_id == current_user.company_id,
+            .filter(JournalEntry.company_id == company_id,
                     JournalEntry.status == 'posted',
                     Account.account_class == 'expense',
                     JournalEntry.entry_date >= start,
@@ -1717,6 +1796,49 @@ def chart_revenue():
         'revenue': revenue,
         'expenses': expenses,
     }
+
+
+def get_ledger_analytics(company_id: int) -> dict:
+    """Ledger-native analytics: unlike the upload-a-spreadsheet flow below
+    it, this is always available and always reflects the company's actual
+    books — sourced from the same account balances /reports and
+    /financial-statements already compute, plus Invoice data for
+    receivables (the ledger's Clients account isn't broken out per
+    customer)."""
+    series = get_monthly_revenue_expense_series(company_id)
+    summary = get_summary_totals(company_id)
+
+    top_clients_rows = (
+        db.session.query(Customer.name, func.coalesce(func.sum(Invoice.total_amount), 0.0))
+        .join(Invoice, Invoice.customer_id == Customer.id)
+        .filter(Invoice.company_id == company_id, Invoice.status != 'paid')
+        .group_by(Customer.id, Customer.name)
+        .order_by(func.sum(Invoice.total_amount).desc())
+        .limit(5)
+        .all()
+    )
+    top_clients_receivables = [{"name": name, "amount": float(amount)} for name, amount in top_clients_rows]
+
+    active_months_expenses = [e for e in series["expenses"] if e > 0]
+    avg_monthly_expense = (sum(active_months_expenses) / len(active_months_expenses)) if active_months_expenses else 0.0
+    cash_runway_months = (summary["cash_total"] / avg_monthly_expense) if avg_monthly_expense > 0 else None
+
+    return {
+        "monthly": series,
+        "top_clients_receivables": top_clients_receivables,
+        "cash_total": summary["cash_total"],
+        "revenue": summary["income"],
+        "expenses": summary["expenses"],
+        "net_result": summary["net_result"],
+        "avg_monthly_expense": avg_monthly_expense,
+        "cash_runway_months": cash_runway_months,
+    }
+
+
+@app.route('/api/charts/revenue')
+@login_required
+def chart_revenue():
+    return get_monthly_revenue_expense_series(current_user.company_id)
 
 
 @app.route('/api/charts/invoices')
@@ -2828,7 +2950,17 @@ def analytics_dashboard():
         except Exception:
             selected_summary = {}
 
-    return render_template("analytics.html", company=company, uploads=uploads, selected=selected, selected_summary=selected_summary)
+    ledger_analytics = get_ledger_analytics(company.id)
+
+    return render_template(
+        "analytics.html",
+        company=company,
+        uploads=uploads,
+        selected=selected,
+        selected_summary=selected_summary,
+        ledger_analytics=ledger_analytics,
+        openai_configured=bool(get_setting("openai_api_key")),
+    )
 
 
 @app.route("/analytics/upload", methods=["POST"])
@@ -2886,7 +3018,15 @@ def analytics_detail(upload_id):
 
     selected_summary = json.loads(upload.summary_json or "{}") if upload.summary_json else {}
     uploads = DataUpload.query.filter_by(company_id=company.id).order_by(DataUpload.uploaded_at.desc()).all()
-    return render_template("analytics.html", company=company, uploads=uploads, selected=upload, selected_summary=selected_summary)
+    return render_template(
+        "analytics.html",
+        company=company,
+        uploads=uploads,
+        selected=upload,
+        selected_summary=selected_summary,
+        ledger_analytics=get_ledger_analytics(company.id),
+        openai_configured=bool(get_setting("openai_api_key")),
+    )
 
 
 @app.route("/analytics/<int:upload_id>/ask", methods=["POST"])
@@ -2926,8 +3066,11 @@ def analytics_ask(upload_id):
         return redirect(url_for("analytics_detail", upload_id=upload.id))
 
     analysis = json.loads(upload.summary_json or "{}")
-    answer = _answer_question(question, analysis.get("analysis", {}), df)
-    flash(answer["answer"], "success")
+    api_key = get_setting("openai_api_key")
+    model = get_setting("openai_model", "gpt-4o-mini")
+    answer = _answer_question(question, analysis.get("analysis", {}), df, api_key=api_key, model=model)
+    prefix = "Réponse IA — " if answer.get("source") == "ia" else ""
+    flash(prefix + answer["answer"], "success")
     return redirect(url_for("analytics_detail", upload_id=upload.id))
 
 

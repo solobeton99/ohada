@@ -9,6 +9,67 @@
   <div class="company-pill">{{ company.name }}</div>
 </div>
 
+<div class="section-card mb-4">
+  <div class="section-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h4>Analyse comptable</h4>
+    <span class="text-muted small">Basée sur vos écritures — toujours à jour, aucun import requis</span>
+  </div>
+  <div class="row g-4 mt-1">
+    <div class="col-6 col-md-3">
+      <div class="stat-card stat-card-blue">
+        <div class="stat-label">Revenus (période)</div>
+        <div class="stat-value">{{ ledger_analytics.revenue|xof }}</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="stat-card stat-card-green">
+        <div class="stat-label">Dépenses (période)</div>
+        <div class="stat-value">{{ ledger_analytics.expenses|xof }}</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="stat-card stat-card-purple">
+        <div class="stat-label">Résultat net</div>
+        <div class="stat-value">{{ ledger_analytics.net_result|xof }}</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="stat-card stat-card-gold">
+        <div class="stat-label">Autonomie de trésorerie</div>
+        {% if ledger_analytics.cash_runway_months is not none %}
+          <div class="stat-value">{{ '%.1f'|format(ledger_analytics.cash_runway_months) }} mois</div>
+        {% else %}
+          <div class="stat-value">—</div>
+        {% endif %}
+        <div class="stat-meta">Trésorerie ÷ dépenses mensuelles moyennes</div>
+      </div>
+    </div>
+  </div>
+  <div class="row g-4 mt-1">
+    <div class="col-lg-7">
+      <h6 class="mt-2">Revenus vs dépenses (12 derniers mois)</h6>
+      <div class="mt-2">
+        <canvas id="ledgerTrendChart" height="140"></canvas>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <h6 class="mt-2">Clients avec créances en attente</h6>
+      <div class="table-wrap mt-2">
+        <table class="table modern-table">
+          <thead><tr><th>Client</th><th>Montant dû</th></tr></thead>
+          <tbody>
+            {% for c in ledger_analytics.top_clients_receivables %}
+              <tr><td>{{ c.name }}</td><td>{{ c.amount|xof }}</td></tr>
+            {% else %}
+              <tr><td colspan="2" class="text-center text-muted py-3">Aucune créance en attente.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="row g-4 mb-4">
   <div class="col-lg-4">
     <div class="section-card h-100">
@@ -125,6 +186,9 @@
     <div class="col-lg-6">
       <div class="section-card">
         <div class="section-header"><h4>Analyste IA</h4></div>
+        {% if not openai_configured %}
+          <div class="text-muted small mt-2">Aucune clé OpenAI configurée — réponses basées sur des règles simples. <a href="{{ url_for('admin_settings') }}">Configurer l'IA</a>.</div>
+        {% endif %}
         <form action="{{ url_for('analytics_ask', upload_id=selected.id) }}" method="post" class="mt-3">
           <div class="mb-3">
             <textarea class="form-control" name="question" rows="4" placeholder="Ex: Quel produit est le plus rentable ? Pourquoi la revenue a chuté en Mars ? Prévision de ventes sur 6 mois ?"></textarea>
@@ -185,6 +249,22 @@
     (function () {
       if (window.__ohadaAnalyticsChartLoaded) return;
       window.__ohadaAnalyticsChartLoaded = true;
+
+      const ledgerMonthly = {{ ledger_analytics.monthly|tojson }};
+      const ledgerCanvas = document.getElementById('ledgerTrendChart');
+      if (ledgerCanvas && ledgerMonthly && ledgerMonthly.labels && ledgerMonthly.labels.length) {
+        new Chart(ledgerCanvas.getContext('2d'), {
+          type: 'line',
+          data: {
+            labels: ledgerMonthly.labels,
+            datasets: [
+              { label: 'Revenus', data: ledgerMonthly.revenue, borderColor: '#2d67f6', backgroundColor: 'rgba(45,103,246,0.08)', tension: 0.3, fill: true },
+              { label: 'Dépenses', data: ledgerMonthly.expenses, borderColor: '#1faa79', backgroundColor: 'rgba(31,170,121,0.08)', tension: 0.3, fill: true }
+            ]
+          },
+          options: { responsive: true, plugins: { legend: { position: 'top' } }, scales: { y: { ticks: { beginAtZero: true } } } }
+        });
+      }
 
       const chartData = {{ (selected_summary.get('analysis', {}).get('charts', []) if selected_summary else [])|tojson }};
       if (Array.isArray(chartData) && chartData.length > 0) {
