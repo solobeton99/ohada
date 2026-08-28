@@ -29,12 +29,13 @@ def client():
         yield c
 
 
-def _register(client, name, email, password="TestPass2026!"):
+def _register(client, name, email, password="TestPass2026!", company_name=""):
     return client.post(
         "/register",
         data={
             "name": name,
             "email": email,
+            "company_name": company_name,
             "password": password,
             "confirm_password": password,
             "plan": "Free",
@@ -77,3 +78,30 @@ def test_self_service_signup_gets_its_own_isolated_company(client):
         # Each user's membership must point at their own company only.
         memberships_b = app_module.UserCompany.query.filter_by(user_id=user_b.id).all()
         assert [m.company_id for m in memberships_b] == [company_b_id]
+
+
+def test_signup_with_explicit_company_name_is_respected(client):
+    resp = _register(
+        client,
+        "Carol Owner",
+        "carol.tenant.test@example.com",
+        company_name="Carol Consulting SARL",
+    )
+    assert resp.status_code == 200
+
+    with app_module.app.app_context():
+        user_c = app_module.User.query.filter_by(email="carol.tenant.test@example.com").first()
+        assert user_c is not None
+        company_c = app_module.Company.query.get(user_c.company_id)
+        assert company_c.name == "Carol Consulting SARL"
+
+
+def test_signup_without_company_name_falls_back_to_default(client):
+    resp = _register(client, "Dave Owner", "dave.tenant.test@example.com")
+    assert resp.status_code == 200
+
+    with app_module.app.app_context():
+        user_d = app_module.User.query.filter_by(email="dave.tenant.test@example.com").first()
+        assert user_d is not None
+        company_d = app_module.Company.query.get(user_d.company_id)
+        assert company_d.name == "Société de Dave Owner"

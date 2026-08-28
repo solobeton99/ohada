@@ -1634,6 +1634,7 @@ def register():
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         email = request.form.get("email", "").strip()
+        company_name = request.form.get("company_name", "").strip()
         password = request.form.get("password", "")
         confirm = request.form.get("confirm_password", "")
         selected_plan_name = request.form.get("plan", "Free").strip() or "Free"
@@ -1666,7 +1667,7 @@ def register():
             # Self-service signup: this is a multi-tenant SaaS, so every new
             # account gets its own isolated company and SYSCOHADA chart of
             # accounts — never the shared/first company in the database.
-            company = Company(name=f"Société de {name}", currency="XOF", country="CI", ohada_version="SYSCOHADA")
+            company = Company(name=company_name or f"Société de {name}", currency="XOF", country="CI", ohada_version="SYSCOHADA")
             db.session.add(company)
             db.session.flush()
             add_default_accounts(company)
