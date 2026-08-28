@@ -148,6 +148,10 @@ class User(UserMixin, db.Model):
     country = db.Column(db.String(60), default="CI")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     membership_plan_id = db.Column(db.Integer, db.ForeignKey("membership_plans.id"), nullable=True, default=None)
+    # Site-wide SaaS admin (SMTP/API credentials, pricing, payment links) —
+    # deliberately separate from `role`, which is only ever "admin" of the
+    # user's own company and must never imply platform-level access.
+    is_platform_admin = db.Column(db.Boolean, default=False, nullable=False)
 
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=True)
     company = db.relationship("Company", back_populates="users", foreign_keys=[company_id])
@@ -481,6 +485,12 @@ def ensure_schema_compatibility() -> None:
             existing = {col["name"] for col in inspector.get_columns("users")}
             if "membership_plan_id" not in existing:
                 conn.execute(text("ALTER TABLE users ADD COLUMN membership_plan_id INTEGER"))
+            if "is_platform_admin" not in existing:
+                conn.execute(text("ALTER TABLE users ADD COLUMN is_platform_admin BOOLEAN DEFAULT 0"))
+                # Every self-service signup previously got role="admin", which
+                # a bug conflated with site-wide admin access. Restrict that
+                # access back down to the seeded system account only.
+                conn.execute(text("UPDATE users SET is_platform_admin = 1 WHERE email = 'admin@ohada.local'"))
 
         if "membership_plans" in inspector.get_table_names():
             existing_plan_columns = {col["name"] for col in inspector.get_columns("membership_plans")}
@@ -1371,11 +1381,15 @@ def seed_data(app: Flask) -> None:
             country="CI",
             company_id=company.id,
             membership_plan_id=default_plan.id if default_plan else None,
+            is_platform_admin=True,
         )
         admin.set_password("admin123")
         db.session.add(admin)
-    elif default_plan and admin.membership_plan_id is None:
-        admin.membership_plan_id = default_plan.id
+    else:
+        if default_plan and admin.membership_plan_id is None:
+            admin.membership_plan_id = default_plan.id
+        if not admin.is_platform_admin:
+            admin.is_platform_admin = True
     ensure_user_company_membership(admin, company, role='admin')
 
     demo_user = User.query.filter_by(email="demo@ohada.local").first()
@@ -2195,7 +2209,7 @@ def add_company():
 @app.route("/admin/settings", methods=["GET", "POST"])
 @login_required
 def admin_settings():
-    if current_user.role != "admin":
+    if not current_user.is_platform_admin:
         flash("Seuls les administrateurs peuvent modifier les réglages du produit.", "error")
         return redirect(url_for("dashboard"))
 
@@ -2256,6 +2270,34 @@ def admin_settings():
         "contact_notify_email": get_setting("contact_notify_email"),
     }
     return render_template("admin_settings.html", plans=plans, settings=settings)
+
+
+@app.route("/admin/users")
+@login_required
+def admin_users():
+    if not current_user.is_platform_admin:
+        flash("Seuls les administrateurs peuvent gérer les utilisateurs.", "error")
+        return redirect(url_for("dashboard"))
+
+    users = User.query.order_by(User.created_at.desc()).all()
+    plans = MembershipPlan.query.order_by(MembershipPlan.price_monthly.asc()).all()
+    return render_template("admin_users.html", users=users, plans=plans)
+
+
+@app.route("/admin/users/<int:user_id>/plan", methods=["POST"])
+@login_required
+def admin_set_user_plan(user_id):
+    if not current_user.is_platform_admin:
+        flash("Seuls les administrateurs peuvent gérer les utilisateurs.", "error")
+        return redirect(url_for("dashboard"))
+
+    user = User.query.get_or_404(user_id)
+    plan_id = request.form.get("plan_id", "").strip()
+    plan = MembershipPlan.query.get(int(plan_id)) if plan_id else None
+    user.membership_plan_id = plan.id if plan else None
+    db.session.commit()
+    flash(f"Plan de {user.name} mis à jour vers {plan.display_name or plan.name if plan else 'Aucun'}.", "success")
+    return redirect(url_for("admin_users"))
 
 
 @app.route('/team')

@@ -45,8 +45,14 @@
               </ul>
             </li>
             <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'analytics_dashboard' }}" href="{{ url_for('analytics_dashboard') }}">Analyses</a></li>
-            {% if current_user.role == 'admin' %}
-              <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'admin_settings' }}" href="{{ url_for('admin_settings') }}">Admin</a></li>
+            {% if current_user.is_platform_admin %}
+              <li class="nav-item dropdown">
+                <a class="nav-link dropdown-toggle {{ 'active' if request.endpoint in ['admin_settings', 'admin_users'] }}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">Admin</a>
+                <ul class="dropdown-menu">
+                  <li><a class="dropdown-item" href="{{ url_for('admin_settings') }}">Réglages</a></li>
+                  <li><a class="dropdown-item" href="{{ url_for('admin_users') }}">Utilisateurs</a></li>
+                </ul>
+              </li>
             {% endif %}
           </ul>
         {% else %}

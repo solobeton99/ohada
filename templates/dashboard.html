@@ -27,7 +27,7 @@
     <div class="section-card membership-card">
       <div class="section-header d-flex justify-content-between align-items-center flex-wrap gap-3">
         <h4>Plan d’abonnement</h4>
-        {% if current_user.role == 'admin' %}
+        {% if current_user.is_platform_admin %}
           <a href="{{ url_for('admin_settings') }}" class="link-btn">Gérer les plans</a>
         {% endif %}
       </div>

@@ -105,3 +105,21 @@ def test_signup_without_company_name_falls_back_to_default(client):
         assert user_d is not None
         company_d = app_module.Company.query.get(user_d.company_id)
         assert company_d.name == "Société de Dave Owner"
+
+
+def test_self_service_signup_is_not_a_platform_admin(client):
+    """Regression: self-service signups must never get access to /admin
+    (site-wide SMTP/API credentials, pricing, payment links) just because
+    their per-company `role` defaults to "admin" of their own company."""
+    _register(client, "Frank Owner", "frank.tenant.test@example.com")
+
+    with app_module.app.app_context():
+        user_f = app_module.User.query.filter_by(email="frank.tenant.test@example.com").first()
+        assert user_f is not None
+        assert user_f.is_platform_admin is False
+
+    resp = client.get("/admin/settings", follow_redirects=True)
+    assert b"Seuls les administrateurs peuvent modifier les r\xc3\xa9glages du produit." in resp.data
+
+    resp = client.get("/admin/users", follow_redirects=True)
+    assert b"Seuls les administrateurs peuvent g\xc3\xa9rer les utilisateurs." in resp.data

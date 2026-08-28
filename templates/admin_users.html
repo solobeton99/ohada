@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block title %}Utilisateurs{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Administration</span>
+    <h2 class="page-title mb-0">Utilisateurs</h2>
+  </div>
+  <a href="{{ url_for('admin_settings') }}" class="link-btn">Réglages du SaaS</a>
+</div>
+
+<div class="section-card">
+  <div class="section-header d-flex justify-content-between align-items-center">
+    <h4>Tous les comptes</h4>
+    <span class="muted-pill">{{ users|length }} au total</span>
+  </div>
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead>
+        <tr>
+          <th>Nom</th>
+          <th>Email</th>
+          <th>Société</th>
+          <th>Plan</th>
+          <th>Inscrit le</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+          <tr>
+            <td>{{ u.name }}{% if u.is_platform_admin %} <span class="status-badge">Admin plateforme</span>{% endif %}</td>
+            <td>{{ u.email }}</td>
+            <td>{{ u.company.name if u.company else '—' }}</td>
+            <td>
+              <form method="post" action="{{ url_for('admin_set_user_plan', user_id=u.id) }}" class="d-flex gap-2 align-items-center">
+                <select name="plan_id" class="form-select form-select-sm" style="width:auto;">
+                  <option value="">Aucun</option>
+                  {% for plan in plans %}
+                    <option value="{{ plan.id }}" {% if u.membership_plan_id == plan.id %}selected{% endif %}>{{ plan.display_name or plan.name }}</option>
+                  {% endfor %}
+                </select>
+                <button class="btn btn-sm btn-outline-primary">Mettre à jour</button>
+              </form>
+            </td>
+            <td>{{ u.created_at.date() if u.created_at else '-' }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="text-muted text-center py-4">Aucun utilisateur</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
