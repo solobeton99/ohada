@@ -13,21 +13,21 @@
   <div class="col-md-4">
     <div class="stat-card stat-card-blue">
       <div class="stat-label">Bilan</div>
-      <div class="stat-value">{{ '%.2f'|format(statements.balance_sheet.assets[3].value) }}</div>
+      <div class="stat-value">{{ statements.balance_sheet.assets[-1].value|xof }}</div>
       <div class="stat-meta">Total actifs</div>
     </div>
   </div>
   <div class="col-md-4">
     <div class="stat-card stat-card-green">
       <div class="stat-label">Passifs</div>
-      <div class="stat-value">{{ '%.2f'|format(statements.balance_sheet.liabilities[3].value) }}</div>
+      <div class="stat-value">{{ statements.balance_sheet.liabilities[-1].value|xof }}</div>
       <div class="stat-meta">Total passifs</div>
     </div>
   </div>
   <div class="col-md-4">
     <div class="stat-card stat-card-gold">
       <div class="stat-label">Résultat net</div>
-      <div class="stat-value">{{ '%.2f'|format(statements.pl.net_result) }}</div>
+      <div class="stat-value">{{ statements.pl.net_result|xof }}</div>
       <div class="stat-meta">Compte de résultat</div>
     </div>
   </div>
@@ -46,7 +46,7 @@
             {% for item in statements.balance_sheet.assets %}
               <tr>
                 <td>{{ item.label }}</td>
-                <td>{{ '%.2f'|format(item.value) }}</td>
+                <td>{{ item.value|xof }}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -67,13 +67,13 @@
             {% for item in statements.balance_sheet.liabilities %}
               <tr>
                 <td>{{ item.label }}</td>
-                <td>{{ '%.2f'|format(item.value) }}</td>
+                <td>{{ item.value|xof }}</td>
               </tr>
             {% endfor %}
             {% for item in statements.balance_sheet.equity %}
               <tr>
                 <td>{{ item.label }}</td>
-                <td>{{ '%.2f'|format(item.value) }}</td>
+                <td>{{ item.value|xof }}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -96,18 +96,18 @@
             {% for item in statements.pl.income %}
               <tr>
                 <td>{{ item.label }}</td>
-                <td>{{ '%.2f'|format(item.value) }}</td>
+                <td>{{ item.value|xof }}</td>
               </tr>
             {% endfor %}
             {% for item in statements.pl.expenses %}
               <tr>
                 <td>{{ item.label }}</td>
-                <td>{{ '%.2f'|format(item.value) }}</td>
+                <td>{{ item.value|xof }}</td>
               </tr>
             {% endfor %}
             <tr class="fw-bold">
               <td>Résultat net</td>
-              <td>{{ '%.2f'|format(statements.pl.net_result) }}</td>
+              <td>{{ statements.pl.net_result|xof }}</td>
             </tr>
           </tbody>
         </table>
@@ -127,12 +127,81 @@
             {% for item in statements.cash_flow %}
               <tr>
                 <td>{{ item.label }}</td>
-                <td>{{ '%.2f'|format(item.value) }}</td>
+                <td>{{ item.value|xof }}</td>
               </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-12">
+    <div class="section-card">
+      <div class="section-header">
+        <h4>TAFIRE — Tableau Financier des Ressources et Emplois</h4>
+      </div>
+      <p class="text-muted mt-2 mb-3">
+        Reconcilie les ressources et emplois durables de l'exercice avec la variation de trésorerie, à partir des mêmes soldes du grand livre que le Bilan et le Compte de résultat ci-dessus.
+      </p>
+      <div class="row g-4">
+        <div class="col-lg-6">
+          <div class="table-wrap">
+            <table class="table modern-table">
+              <thead>
+                <tr><th>Ressources durables</th><th>Montant</th></tr>
+              </thead>
+              <tbody>
+                {% for item in statements.tafire.ressources_durables %}
+                  <tr>
+                    <td>{{ item.label }}</td>
+                    <td>{{ item.value|xof }}</td>
+                  </tr>
+                {% endfor %}
+                <tr class="fw-bold">
+                  <td>Total ressources durables</td>
+                  <td>{{ statements.tafire.total_ressources_durables|xof }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <div class="table-wrap">
+            <table class="table modern-table">
+              <thead>
+                <tr><th>Emplois durables</th><th>Montant</th></tr>
+              </thead>
+              <tbody>
+                {% for item in statements.tafire.emplois_durables %}
+                  <tr>
+                    <td>{{ item.label }}</td>
+                    <td>{{ item.value|xof }}</td>
+                  </tr>
+                {% endfor %}
+                <tr class="fw-bold">
+                  <td>Total emplois durables</td>
+                  <td>{{ statements.tafire.total_emplois_durables|xof }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap mt-3">
+        <table class="table modern-table">
+          <tbody>
+            <tr><th scope="row">Variation du besoin en fonds de roulement (BFR)</th><td>{{ statements.tafire.variation_bfr|xof }}</td></tr>
+            <tr class="fw-bold"><th scope="row">Variation de la trésorerie</th><td>{{ statements.tafire.variation_tresorerie|xof }}</td></tr>
+            <tr><th scope="row">Trésorerie actuelle (Caisse + Banques)</th><td>{{ statements.tafire.tresorerie_actuelle|xof }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      {% if not statements.tafire.reconciles %}
+        <div class="alert alert-danger mt-2">La variation de trésorerie calculée par le TAFIRE ne concorde pas avec la trésorerie actuelle. Vérifiez les écritures.</div>
+      {% endif %}
     </div>
   </div>
 </div>

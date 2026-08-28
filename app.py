@@ -56,6 +56,46 @@ db = SQLAlchemy()
 login_manager = LoginManager()
 login_manager.login_view = "login"
 
+# Single source of truth for the SYSCOHADA chart of accounts used to seed new
+# companies. Tuple layout: (code, name, account_class, account_type, normal_balance, description)
+SYSCOHADA_DEFAULT_ACCOUNTS = [
+    ("101", "Capital social", "equity", "equity", "credit", "Classe 1 - Capital apporté par les associés"),
+    ("106", "Réserves", "equity", "equity", "credit", "Classe 1 - Réserves constituées sur les résultats antérieurs"),
+    ("401", "Fournisseurs", "liability", "current_liability", "credit", "Classe 4 - Dettes fournisseurs d'exploitation"),
+    ("411", "Clients", "asset", "receivable", "debit", "Classe 4 - Créances clients sur factures"),
+    ("4431", "État, TVA facturée", "liability", "tax", "credit", "Classe 4 - TVA collectée sur les ventes, due à l'État"),
+    ("4452", "État, TVA récupérable", "asset", "tax_recoverable", "debit", "Classe 4 - TVA déductible sur achats, récupérable auprès de l'État"),
+    ("521", "Banques", "asset", "bank", "debit", "Classe 5 - Solde des comptes bancaires"),
+    ("571", "Caisse", "asset", "cash", "debit", "Classe 5 - Liquidités disponibles en caisse"),
+    ("601", "Achats de marchandises", "expense", "cost_of_sales", "debit", "Classe 6 - Achats de marchandises destinées à la revente"),
+    ("622", "Services extérieurs", "expense", "operating_expense", "debit", "Classe 6 - Charges d'exploitation (locations, entretien, etc.)"),
+    ("701", "Ventes de marchandises", "income", "revenue", "credit", "Classe 7 - Chiffre d'affaires sur ventes de marchandises"),
+    ("706", "Services vendus", "income", "revenue", "credit", "Classe 7 - Chiffre d'affaires sur prestations de services"),
+]
+
+DEFAULT_JOURNALS = [
+    ("SALES", "Journal des ventes", "Factures clients et ventes au comptant"),
+    ("PURCH", "Journal des achats", "Fournisseurs et charges"),
+    ("CASH", "Journal de caisse", "Encaissements et décaissements en espèces"),
+    ("BANK", "Journal de banque", "Mouvements bancaires"),
+    ("GEN", "Journal général", "Ajustements et affectations générales"),
+]
+
+# Maps legacy (pre-SYSCOHADA) demo account codes to their SYSCOHADA replacement
+# code, so existing companies seeded by an older version of the app can be
+# migrated in place without breaking journal entry foreign keys.
+LEGACY_ACCOUNT_CODE_MIGRATION = {
+    "3010": "101",
+    "1010": "571",
+    "1060": "521",
+    "1210": "411",
+    "2010": "401",
+    "2210": "4431",
+    "4010": "701",
+    "6010": "601",
+    "6210": "622",
+}
+
 
 class MembershipPlan(db.Model):
     __tablename__ = "membership_plans"
@@ -425,11 +465,16 @@ def create_app() -> Flask:
     app.jinja_env.filters["account_class_label"] = account_class_label
     app.jinja_env.filters["account_type_label"] = account_type_label
     app.jinja_env.filters["normal_balance_label"] = normal_balance_label
+    app.jinja_env.filters["status_label"] = status_label
+    app.jinja_env.filters["thousands"] = format_thousands
+    app.jinja_env.filters["module_label"] = module_label
 
     with app.app_context():
         db.create_all()
         ensure_schema_compatibility()
         seed_data(app)
+        migrate_accounts_to_syscohada()
+        migrate_journal_names_to_french()
 
     return app
 
@@ -458,8 +503,49 @@ def format_currency(value) -> str:
     try:
         amount = float(value)
     except (TypeError, ValueError):
-        return "₣0"
-    return f"₣{amount:,.0f}".replace(",", " ")
+        amount = 0.0
+    formatted = f"{amount:,.0f}".replace(",", " ")
+    return f"{formatted} FCFA"
+
+
+def format_thousands(value) -> str:
+    """Thousands-separated number without a currency suffix, for generic
+    (not necessarily monetary) figures such as uploaded-dataset KPIs."""
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        amount = 0.0
+    return f"{amount:,.2f}".replace(",", " ")
+
+
+def status_label(value):
+    labels = {
+        "posted": "Validée",
+        "draft": "Brouillon",
+        "paid": "Payée",
+        "pending": "En attente",
+        "cancelled": "Annulée",
+        "overdue": "En retard",
+        "processed": "Traité",
+    }
+    return labels.get(str(value).lower(), str(value or "").strip() or "-")
+
+
+def module_label(value):
+    labels = {
+        "accounting": "Comptabilité",
+        "dashboard": "Tableau de bord",
+        "reports": "Rapports",
+        "banking": "Banque",
+        "invoices": "Factures",
+        "customers": "Clients",
+        "suppliers": "Fournisseurs",
+        "analytics": "Analyses",
+        "ai": "IA",
+        "multi_company": "Multi-société",
+        "api": "API",
+    }
+    return labels.get(str(value).lower(), str(value or "").strip() or "-")
 
 
 def account_class_label(value):
@@ -481,10 +567,12 @@ def account_class_label(value):
 def account_type_label(value):
     labels = {
         "current_asset": "Actif circulant",
+        "cash": "Caisse",
         "bank": "Banque",
         "receivable": "Créances clients",
         "current_liability": "Passif circulant",
-        "tax": "TVA",
+        "tax": "TVA facturée",
+        "tax_recoverable": "TVA récupérable",
         "equity": "Capital",
         "revenue": "Revenu",
         "cost_of_sales": "Achats",
@@ -610,19 +698,7 @@ def add_default_accounts(company: Company) -> None:
     if existing:
         return
 
-    accounts = [
-        ("1010", "Trésorerie", "asset", "current_asset", "debit", "Liquidités disponibles en caisse"),
-        ("1060", "Banques", "asset", "bank", "debit", "Solde des comptes bancaires"),
-        ("1210", "Clients", "asset", "receivable", "debit", "Créances clients sur factures"),
-        ("2010", "Fournisseurs", "liability", "current_liability", "credit", "Dettes fournisseurs"),
-        ("2210", "TVA à payer", "liability", "tax", "credit", "TVA due to tax authority"),
-        ("3010", "Capital social", "equity", "equity", "credit", "Capital social ou capitaux propres"),
-        ("4010", "Ventes / prestations", "income", "revenue", "credit", "Chiffre d'affaires et prestations"),
-        ("6010", "Achats", "expense", "cost_of_sales", "debit", "Achats de marchandises et matières"),
-        ("6210", "Charges de structure", "expense", "operating_expense", "debit", "Charges de fonctionnement"),
-    ]
-
-    for code, name, account_class, account_type, normal_balance, description in accounts:
+    for code, name, account_class, account_type, normal_balance, description in SYSCOHADA_DEFAULT_ACCOUNTS:
         account = Account(
             company_id=company.id,
             account_code=code,
@@ -635,6 +711,68 @@ def add_default_accounts(company: Company) -> None:
             description=description,
         )
         db.session.add(account)
+    db.session.commit()
+
+
+def migrate_accounts_to_syscohada() -> None:
+    """Rename any account still using a pre-SYSCOHADA legacy code (from an older
+    seed) to its SYSCOHADA equivalent, in place, so existing journal entry
+    foreign keys stay valid. Also backfills any new default accounts (e.g.
+    Réserves, TVA récupérable) that a legacy company never had. Idempotent."""
+    defaults_by_code = {row[0]: row for row in SYSCOHADA_DEFAULT_ACCOUNTS}
+
+    for company in Company.query.all():
+        accounts_by_code = {a.account_code: a for a in Account.query.filter_by(company_id=company.id).all()}
+
+        for legacy_code, new_code in LEGACY_ACCOUNT_CODE_MIGRATION.items():
+            legacy_account = accounts_by_code.get(legacy_code)
+            if legacy_account is None or new_code in accounts_by_code:
+                continue
+            code, name, account_class, account_type, normal_balance, description = defaults_by_code[new_code]
+            legacy_account.account_code = code
+            legacy_account.account_name = name
+            legacy_account.account_class = account_class
+            legacy_account.account_type = account_type
+            legacy_account.normal_balance = normal_balance
+            legacy_account.description = description
+            accounts_by_code.pop(legacy_code, None)
+            accounts_by_code[new_code] = legacy_account
+
+        db.session.flush()
+
+        for code, name, account_class, account_type, normal_balance, description in SYSCOHADA_DEFAULT_ACCOUNTS:
+            if code in accounts_by_code:
+                continue
+            account = Account(
+                company_id=company.id,
+                account_code=code,
+                account_name=name,
+                account_class=account_class,
+                account_type=account_type,
+                normal_balance=normal_balance,
+                country=company.country,
+                ohada_version=company.ohada_version,
+                description=description,
+            )
+            db.session.add(account)
+            accounts_by_code[code] = account
+
+    db.session.commit()
+
+
+def migrate_journal_names_to_french() -> None:
+    """Rename any journal still carrying its legacy English name/description
+    to the French SYSCOHADA-appropriate text. Matches by code, idempotent."""
+    defaults_by_code = {code: (name, description) for code, name, description in DEFAULT_JOURNALS}
+    for journal in Journal.query.all():
+        defaults = defaults_by_code.get(journal.code)
+        if not defaults:
+            continue
+        french_name, french_description = defaults
+        if journal.name != french_name:
+            journal.name = french_name
+        if journal.description != french_description:
+            journal.description = french_description
     db.session.commit()
 
 
@@ -1078,14 +1216,7 @@ def seed_data(app: Flask) -> None:
     ensure_user_company_membership(readonly_user, company, role='readonly')
 
     if not Journal.query.filter_by(company_id=company.id).first():
-        default_journals = [
-            ("SALES", "Sales Journal", "Customer invoices and cash sales"),
-            ("PURCH", "Purchases Journal", "Suppliers and expenses"),
-            ("CASH", "Cash Journal", "Cash receipts and disbursements"),
-            ("BANK", "Bank Journal", "Bank movements"),
-            ("GEN", "General Journal", "General adjustments and allocations"),
-        ]
-        for code, name, description in default_journals:
+        for code, name, description in DEFAULT_JOURNALS:
             db.session.add(Journal(company_id=company.id, code=code, name=name, description=description, is_system=True))
 
     if not Customer.query.filter_by(company_id=company.id).first():
@@ -1098,9 +1229,9 @@ def seed_data(app: Flask) -> None:
 
     if not JournalEntry.query.filter_by(company_id=company.id, reference="CAP-001").first():
         general_journal = Journal.query.filter_by(company_id=company.id, code="GEN").first()
-        cash_account = Account.query.filter_by(company_id=company.id, account_code="1010").first()
-        bank_account = Account.query.filter_by(company_id=company.id, account_code="1060").first()
-        capital_account = Account.query.filter_by(company_id=company.id, account_code="3010").first()
+        cash_account = Account.query.filter_by(company_id=company.id, account_code="571").first()
+        bank_account = Account.query.filter_by(company_id=company.id, account_code="521").first()
+        capital_account = Account.query.filter_by(company_id=company.id, account_code="101").first()
         if general_journal and cash_account and bank_account and capital_account:
             capital_entry = JournalEntry(
                 company_id=company.id,
@@ -1124,9 +1255,9 @@ def seed_data(app: Flask) -> None:
 
     if not JournalEntry.query.filter_by(company_id=company.id, reference="INV-001").first():
         sales_journal = Journal.query.filter_by(company_id=company.id, code="SALES").first()
-        cash_account = Account.query.filter_by(company_id=company.id, account_code="1010").first()
-        sales_account = Account.query.filter_by(company_id=company.id, account_code="4010").first()
-        receivables_account = Account.query.filter_by(company_id=company.id, account_code="1210").first()
+        cash_account = Account.query.filter_by(company_id=company.id, account_code="571").first()
+        sales_account = Account.query.filter_by(company_id=company.id, account_code="701").first()
+        receivables_account = Account.query.filter_by(company_id=company.id, account_code="411").first()
         if sales_journal and cash_account and sales_account and receivables_account:
             invoice_entry = JournalEntry(
                 company_id=company.id,
@@ -2162,7 +2293,17 @@ def journal_entries():
     entries = JournalEntry.query.filter_by(company_id=company.id).order_by(JournalEntry.created_at.desc()).all()
     journals = Journal.query.filter_by(company_id=company.id).all()
     accounts_list = Account.query.filter_by(company_id=company.id).order_by(Account.account_code).all()
-    return render_template("journal_entries.html", company=company, entries=entries, journals=journals, accounts=accounts_list)
+    accounts_json = json.dumps([
+        {"id": a.id, "code": a.account_code, "name": a.account_name} for a in accounts_list
+    ]).replace("</", "<\\/")
+    return render_template(
+        "journal_entries.html",
+        company=company,
+        entries=entries,
+        journals=journals,
+        accounts=accounts_list,
+        accounts_json=accounts_json,
+    )
 
 
 @app.route("/customers")
@@ -2388,40 +2529,39 @@ def get_account_statement_balances(company_id: int):
             balance = 0.0
         balances[account.id] = balance
 
-    bank_total = sum((bank.current_balance or 0.0) for bank in BankAccount.query.filter_by(company_id=company_id).all())
-    bank_account = Account.query.filter_by(company_id=company_id, account_code="1060").first()
-    if bank_account:
-        balances[bank_account.id] = bank_total
-
-    cash_total = sum(
-        balances.get(account.id, 0.0)
-        for account in accounts
-        if account.account_code in {"1010", "1060"}
-    )
-    if cash_total and bank_total:
-        bank_account = Account.query.filter_by(company_id=company_id, account_code="1060").first()
-        if bank_account:
-            balances[bank_account.id] = bank_total
-
     return accounts, balances
 
 
-def verify_balance_sheet(company_id: int):
-    _, balances = get_account_statement_balances(company_id)
-    accounts = Account.query.filter_by(company_id=company_id).all()
-    assets = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "asset")
-    liabilities = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "liability")
-    equity_accounts_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "equity")
-
-    # compute current period net result from income and expense accounts
-    income_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "income")
-    expense_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "expense")
+def compute_equity_breakdown(accounts, balances) -> dict:
+    """Single source of truth for 'Total Capitaux Propres': ledger equity
+    accounts (Capital, Réserves, ...) plus the current period's Résultat net
+    (Produits - Charges), computed purely from posted journal entry lines.
+    Used by every page that totals equity (dashboard, /reports,
+    /financial-statements) so they never diverge."""
+    equity_accounts_total = sum(balances.get(a.id, 0.0) for a in accounts if a.account_class == "equity")
+    income_total = sum(balances.get(a.id, 0.0) for a in accounts if a.account_class == "income")
+    expense_total = sum(balances.get(a.id, 0.0) for a in accounts if a.account_class == "expense")
     net_result = income_total - expense_total
+    return {
+        "equity_accounts_total": equity_accounts_total,
+        "income_total": income_total,
+        "expense_total": expense_total,
+        "net_result": net_result,
+        "total": equity_accounts_total + net_result,
+    }
 
-    # Total equity includes ledger equity accounts plus current period net result
-    equity = equity_accounts_total + net_result
-    total_rhs = liabilities + equity
-    delta = abs(assets - total_rhs)
+
+def verify_balance_sheet(company_id: int):
+    """Assert the fundamental accounting identity: Total Actifs = Total
+    Passifs + Total Capitaux Propres (incl. net income). Every account
+    balance here is computed purely from posted double-entry journal lines
+    (get_account_statement_balances no longer special-cases any account), so
+    this holds for any data posted through normal balanced-entry flows."""
+    accounts, balances = get_account_statement_balances(company_id)
+    assets = sum(balances.get(a.id, 0.0) for a in accounts if a.account_class == "asset")
+    liabilities = sum(balances.get(a.id, 0.0) for a in accounts if a.account_class == "liability")
+    equity = compute_equity_breakdown(accounts, balances)["total"]
+    delta = abs(assets - (liabilities + equity))
     return (delta <= 0.01, delta)
 
 
@@ -2429,15 +2569,9 @@ def get_summary_totals(company_id: int):
     accounts, balances = get_account_statement_balances(company_id)
     asset_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "asset")
     liability_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "liability")
-    equity_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "equity")
-    income_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "income")
-    expense_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_class == "expense")
-    # Include current period net result in equity totals
-    net_result = income_total - expense_total
-    equity_total_including_result = equity_total + net_result
-    bank_total = sum((bank.current_balance or 0.0) for bank in BankAccount.query.filter_by(company_id=company_id).all())
-    if not bank_total:
-        bank_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_code in {"1010", "1060"})
+    equity = compute_equity_breakdown(accounts, balances)
+    net_result = equity["net_result"]
+    cash_total = sum(balances.get(account.id, 0.0) for account in accounts if account.account_type in {"cash", "bank"})
     vat_due = (
         db.session.query(func.coalesce(func.sum(JournalEntryLine.credit), 0.0))
         .select_from(JournalEntryLine)
@@ -2446,25 +2580,23 @@ def get_summary_totals(company_id: int):
         .filter(
             JournalEntry.company_id == company_id,
             JournalEntry.status == "posted",
-            Account.account_code == "2210",
+            Account.account_code == "4431",
         )
         .scalar()
         or 0.0
     )
 
-    net_result = income_total - expense_total
     return {
         "assets": asset_total,
         "liabilities": liability_total,
-        # equity returned now includes the current period net result for reporting consistency
-        "equity": (equity_total + net_result),
-        "income": income_total,
-        "expenses": expense_total,
+        "equity": equity["total"],
+        "income": equity["income_total"],
+        "expenses": equity["expense_total"],
         "net_result": net_result,
-        "cash_total": bank_total,
+        "cash_total": cash_total,
         "vat_due": vat_due,
         "working_capital": asset_total - liability_total,
-        "margin_rate": ((net_result / income_total) * 100) if income_total else 0.0,
+        "margin_rate": ((net_result / equity["income_total"]) * 100) if equity["income_total"] else 0.0,
     }
 
 
@@ -2474,7 +2606,6 @@ def get_financial_statement_data(company_id: int):
         return {"balance_sheet": {"assets": [], "liabilities": [], "equity": []}, "pl": {"income": [], "expenses": []}, "cash_flow": [], "close_checklist": []}
 
     accounts, account_balances = get_account_statement_balances(company_id)
-    bank_total = sum((bank.current_balance or 0.0) for bank in BankAccount.query.filter_by(company_id=company_id).all())
 
     def account_value(account_class, selectors=None):
         total = 0.0
@@ -2486,56 +2617,99 @@ def get_financial_statement_data(company_id: int):
             total += account_balances.get(account.id, 0.0)
         return total
 
+    cash_and_bank = account_value("asset", {"cash", "bank"})
+    receivables = account_value("asset", {"receivable"})
+    fixed_assets = account_value("asset", {"fixed_asset", "non_current_asset"})
+    other_assets = account_value("asset", {"tax_recoverable"})
+    total_assets = account_value("asset")
+
+    suppliers_liability = account_value("liability", {"current_liability", "payable"})
+    vat_liability = account_value("liability", {"tax"})
+    total_liabilities = account_value("liability")
+    other_liabilities = total_liabilities - suppliers_liability - vat_liability
+
+    equity = compute_equity_breakdown(accounts, account_balances)
+
     balance_sheet = {
         "assets": [
-            {"label": "Trésorerie", "value": bank_total or account_value("asset", {"cash", "bank", "current_asset"})},
-            {"label": "Clients / créances", "value": account_value("asset", {"receivable"})},
-            {"label": "Immobilisations", "value": account_value("asset", {"fixed_asset", "non_current_asset"})},
-            {"label": "Total actifs", "value": account_value("asset")},
+            {"label": "Trésorerie (Caisse + Banques)", "value": cash_and_bank},
+            {"label": "Clients / créances", "value": receivables},
+            {"label": "Immobilisations", "value": fixed_assets},
+            {"label": "Autres actifs (TVA récupérable, etc.)", "value": other_assets},
+            {"label": "Total actifs", "value": total_assets},
         ],
         "liabilities": [
-            {"label": "Dettes fournisseurs", "value": account_value("liability", {"current_liability", "payable"})},
-            {"label": "TVA à payer", "value": account_value("liability", {"tax"})},
-            {"label": "Autres passifs", "value": account_value("liability")},
-            {"label": "Total passifs", "value": account_value("liability")},
+            {"label": "Dettes fournisseurs", "value": suppliers_liability},
+            {"label": "TVA à payer (État, TVA facturée)", "value": vat_liability},
+            {"label": "Autres passifs", "value": other_liabilities},
+            {"label": "Total passifs", "value": total_liabilities},
         ],
         "equity": [
-            {"label": "Capital", "value": account_value("equity", {"equity"})},
-            {"label": "Résultat net", "value": account_value("income") - account_value("expense")},
-            {"label": "Total capitaux propres", "value": account_value("equity") + (account_value("income") - account_value("expense"))},
+            {"label": "Capital", "value": equity["equity_accounts_total"]},
+            {"label": "Résultat net", "value": equity["net_result"]},
+            {"label": "Total capitaux propres", "value": equity["total"]},
         ],
     }
 
     pl = {
         "income": [
-            {"label": "Ventes / revenus", "value": account_value("income")},
+            {"label": "Ventes / revenus", "value": equity["income_total"]},
             {"label": "Autres produits", "value": 0.0},
         ],
         "expenses": [
-            {"label": "Achats / charges", "value": account_value("expense")},
+            {"label": "Achats / charges", "value": equity["expense_total"]},
             {"label": "Dépenses opérationnelles", "value": 0.0},
         ],
-        "net_result": account_value("income") - account_value("expense"),
+        "net_result": equity["net_result"],
     }
 
     cash_flow = [
-        {"label": "Solde bancaire", "value": bank_total},
+        {"label": "Solde de trésorerie (Caisse + Banques)", "value": cash_and_bank},
         {"label": "Flux nets opérationnels", "value": max(pl["net_result"], 0.0)},
-        {"label": "Disponibilités nettes", "value": bank_total + pl["net_result"]},
+        {"label": "Disponibilités nettes", "value": cash_and_bank},
     ]
 
     close_checklist = [
         {"label": "Mise à jour des écritures", "done": JournalEntry.query.filter_by(company_id=company_id).count() > 0},
         {"label": "Vérification des soldes bancaires", "done": BankAccount.query.filter_by(company_id=company_id).count() > 0},
-        {"label": "Contrôle TVA / fiscalité", "done": any(account.account_code == "2210" for account in accounts)},
+        {"label": "Contrôle TVA / fiscalité", "done": any(account.account_code in {"4431", "4452"} for account in accounts)},
         {"label": "Clôture du mois en cours", "done": JournalEntry.query.filter_by(company_id=company_id).count() >= 2},
     ]
+
+    ressources_durables = [
+        {"label": "Capacité d'autofinancement (Résultat net)", "value": max(equity["net_result"], 0.0)},
+        {"label": "Augmentation de capital", "value": equity["equity_accounts_total"]},
+        {"label": "Nouvelles dettes financières", "value": 0.0},
+    ]
+    total_ressources_durables = sum(item["value"] for item in ressources_durables)
+
+    emplois_durables = [
+        {"label": "Acquisitions d'immobilisations", "value": fixed_assets},
+        {"label": "Remboursements de dettes financières", "value": 0.0},
+        {"label": "Distributions de dividendes", "value": 0.0},
+    ]
+    total_emplois_durables = sum(item["value"] for item in emplois_durables)
+
+    variation_bfr = receivables - suppliers_liability
+    variation_tresorerie = total_ressources_durables - total_emplois_durables - variation_bfr
+
+    tafire = {
+        "ressources_durables": ressources_durables,
+        "total_ressources_durables": total_ressources_durables,
+        "emplois_durables": emplois_durables,
+        "total_emplois_durables": total_emplois_durables,
+        "variation_bfr": variation_bfr,
+        "variation_tresorerie": variation_tresorerie,
+        "tresorerie_actuelle": cash_and_bank,
+        "reconciles": abs(variation_tresorerie - cash_and_bank) <= 0.01,
+    }
 
     return {
         "balance_sheet": balance_sheet,
         "pl": pl,
         "cash_flow": cash_flow,
         "close_checklist": close_checklist,
+        "tafire": tafire,
     }
 
 
@@ -2560,45 +2734,21 @@ def reports():
         return redirect(url_for("add_company"))
 
     summary = get_summary_totals(company.id)
-    account_rows = []
-    for account in Account.query.filter_by(company_id=company.id).order_by(Account.account_code).all():
-        debit = (
-            db.session.query(func.coalesce(func.sum(JournalEntryLine.debit), 0.0))
-            .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
-            .filter(
-                JournalEntry.company_id == company.id,
-                JournalEntry.status == "posted",
-                JournalEntryLine.account_id == account.id,
-            )
-            .scalar()
-            or 0.0
-        )
-        credit = (
-            db.session.query(func.coalesce(func.sum(JournalEntryLine.credit), 0.0))
-            .join(JournalEntry, JournalEntryLine.entry_id == JournalEntry.id)
-            .filter(
-                JournalEntry.company_id == company.id,
-                JournalEntry.status == "posted",
-                JournalEntryLine.account_id == account.id,
-            )
-            .scalar()
-            or 0.0
-        )
-        if account.account_class in {"asset"}:
-            balance = float(debit) - float(credit)
-        elif account.account_class in {"liability", "equity", "income"}:
-            balance = float(credit) - float(debit)
-        elif account.account_class == "expense":
-            balance = float(debit) - float(credit)
-        else:
-            balance = 0.0
-        account_rows.append({
+    accounts, balances = get_account_statement_balances(company.id)
+    account_rows = [
+        {
             "code": account.account_code,
             "name": account.account_name,
             "class": account.account_class,
             "type": account.account_type,
-            "balance": balance,
-        })
+            "balance": balances.get(account.id, 0.0),
+        }
+        for account in accounts
+    ]
+
+    balance_ok, delta = verify_balance_sheet(company.id)
+    if not balance_ok:
+        flash(f"Contrôle d'intégrité comptable : écart de bilan de {delta:,.0f} XOF. Vérifiez les écritures avant clôture.", "error")
 
     return render_template("reports.html", company=company, summary=summary, account_rows=account_rows)
 

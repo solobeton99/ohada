@@ -46,9 +46,9 @@
           <span class="stat-label">Modules inclus</span>
           <div class="module-list">
             {% for module in membership.modules[:8] %}
-              <span class="module-tag">{{ module }}</span>
+              <span class="module-tag">{{ module|module_label }}</span>
             {% else %}
-            <span class="module-tag">comptabilité</span>
+            <span class="module-tag">Comptabilité</span>
             {% endfor %}
           </div>
         </div>
@@ -64,21 +64,19 @@
   <div class="col-12 col-md-6 col-xl-3">
     <div class="stat-card stat-card-blue">
       <div class="stat-label">Revenus</div>
-      <div class="stat-value">{{ '%.2f'|format(metrics.total_revenue) }}</div>
-      <div class="stat-meta">XOF</div>
+      <div class="stat-value">{{ metrics.total_revenue|xof }}</div>
     </div>
   </div>
   <div class="col-12 col-md-6 col-xl-3">
     <div class="stat-card stat-card-green">
       <div class="stat-label">Dépenses</div>
-      <div class="stat-value">{{ '%.2f'|format(metrics.total_expenses) }}</div>
-      <div class="stat-meta">XOF</div>
+      <div class="stat-value">{{ metrics.total_expenses|xof }}</div>
     </div>
   </div>
   <div class="col-12 col-md-6 col-xl-3">
     <div class="stat-card stat-card-purple">
       <div class="stat-label">Marge nette</div>
-      <div class="stat-value">{{ '%.2f'|format(metrics.net_margin) }}</div>
+      <div class="stat-value">{{ metrics.net_margin|xof }}</div>
       <div class="stat-meta">Résultat</div>
     </div>
   </div>
@@ -95,16 +93,16 @@
   <div class="col-xl-8">
     <div class="section-card">
       <div class="section-header d-flex justify-content-between align-items-center">
-        <h4>Recent accounting entries</h4>
-        <a href="{{ url_for('journal_entries') }}" class="link-btn">View all</a>
+        <h4>Écritures comptables récentes</h4>
+        <a href="{{ url_for('journal_entries') }}" class="link-btn">Tout afficher</a>
       </div>
       <div class="table-wrap mt-3">
         <table class="table modern-table">
           <thead>
             <tr>
-              <th>Reference</th>
+              <th>Référence</th>
               <th>Journal</th>
-              <th>Status</th>
+              <th>Statut</th>
               <th>Date</th>
             </tr>
           </thead>
@@ -113,12 +111,12 @@
               <tr>
                 <td>{{ entry.reference }}</td>
                 <td>{{ entry.journal.name }}</td>
-                <td><span class="status-badge status-{{ entry.status }}">{{ entry.status }}</span></td>
+                <td><span class="status-badge status-{{ entry.status }}">{{ entry.status|status_label }}</span></td>
                 <td>{{ entry.entry_date }}</td>
               </tr>
             {% else %}
               <tr>
-                <td colspan="4" class="text-muted text-center py-3">No entries yet</td>
+                <td colspan="4" class="text-muted text-center py-3">Aucune écriture pour le moment</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -130,42 +128,42 @@
   <div class="col-xl-4">
     <div class="section-card">
       <div class="section-header d-flex justify-content-between align-items-center">
-        <h4>Quick actions</h4>
+        <h4>Actions rapides</h4>
       </div>
       <div class="quick-actions mt-3">
         <a class="action-item" href="{{ url_for('customers') }}">
-          <span class="action-icon">👥</span>
+          <span class="action-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 20v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1"/><circle cx="10" cy="8" r="3.2"/><path d="M20 20v-1a3.8 3.8 0 0 0-2.6-3.6"/><path d="M15 4.3a3.2 3.2 0 0 1 0 6.2"/></svg></span>
           <span>
             <strong>{{ metrics.customers }}</strong>
-            <small>Customers</small>
+            <small>Clients</small>
           </span>
         </a>
         <a class="action-item" href="{{ url_for('suppliers') }}">
-          <span class="action-icon">🏭</span>
+          <span class="action-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V9l6-4 6 4v12"/><path d="M9 21v-6h6v6"/><path d="M15 9l6-4v16"/></svg></span>
           <span>
             <strong>{{ metrics.suppliers }}</strong>
-            <small>Suppliers</small>
+            <small>Fournisseurs</small>
           </span>
         </a>
         <a class="action-item" href="{{ url_for('banking') }}">
-          <span class="action-icon">🏦</span>
+          <span class="action-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4.5"/><path d="M4 18h16"/><path d="M7 18v-4h10v4"/><path d="M8 12h8"/></svg></span>
           <span>
-            <strong>{{ '%.2f'|format(metrics.bank_balance) }}</strong>
-            <small>Bank balance</small>
+            <strong>{{ metrics.bank_balance|xof }}</strong>
+            <small>Solde bancaire</small>
           </span>
         </a>
         <a class="action-item" href="{{ url_for('invoices') }}">
-          <span class="action-icon">🧾</span>
+          <span class="action-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l3 3v17H6Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span>
           <span>
             <strong>{{ metrics.draft_invoices }}</strong>
-            <small>Draft invoices</small>
+            <small>Factures brouillon</small>
           </span>
         </a>
         <a class="action-item" href="{{ url_for('accounts') }}">
-          <span class="action-icon">📘</span>
+          <span class="action-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 1 4 17.5Z"/><path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20"/></svg></span>
           <span>
             <strong>{{ metrics.accounts }}</strong>
-            <small>Accounts</small>
+            <small>Comptes</small>
           </span>
         </a>
       </div>
@@ -177,12 +175,12 @@
   <div class="col-lg-8">
     <div class="section-card">
       <div class="section-header d-flex justify-content-between align-items-center">
-        <h4>Revenue vs Expenses (last 12 months)</h4>
+        <h4>Revenus vs Dépenses (12 derniers mois)</h4>
       </div>
       <div class="d-flex justify-content-between align-items-center">
           <div></div>
           <div class="d-flex gap-2">
-            <button id="downloadRevenue" class="btn btn-outline-primary btn-sm">Download PNG</button>
+            <button id="downloadRevenue" class="btn btn-outline-primary btn-sm">Télécharger en PNG</button>
           </div>
         </div>
         <div class="table-wrap mt-3">
@@ -193,8 +191,8 @@
   <div class="col-lg-4">
     <div class="section-card">
       <div class="section-header d-flex justify-content-between align-items-center">
-        <h4>Invoice status</h4>
-        <div><button id="downloadInvoices" class="btn btn-outline-primary btn-sm">Download PNG</button></div>
+        <h4>Statut des factures</h4>
+        <div><button id="downloadInvoices" class="btn btn-outline-primary btn-sm">Télécharger en PNG</button></div>
       </div>
       <div class="table-wrap mt-3 text-center">
         <canvas id="invoicesChart" height="220"></canvas>
@@ -265,8 +263,8 @@
         data: {
           labels: data.labels,
           datasets: [
-            { label: 'Revenue', data: data.revenue, borderColor: '#2d67f6', backgroundColor: 'rgba(45,103,246,0.08)', tension: 0.3, fill: true },
-            { label: 'Expenses', data: data.expenses, borderColor: '#1faa79', backgroundColor: 'rgba(31,170,121,0.08)', tension: 0.3, fill: true }
+            { label: 'Revenus', data: data.revenue, borderColor: '#2d67f6', backgroundColor: 'rgba(45,103,246,0.08)', tension: 0.3, fill: true },
+            { label: 'Dépenses', data: data.expenses, borderColor: '#1faa79', backgroundColor: 'rgba(31,170,121,0.08)', tension: 0.3, fill: true }
           ]
         },
         options: {

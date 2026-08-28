@@ -80,8 +80,8 @@
           <tr>
             <td>{{ invoice.invoice_number }}</td>
             <td>{{ invoice.customer.name }}</td>
-            <td>{{ '%.2f'|format(invoice.total_amount) }}</td>
-            <td><span class="status-badge status-{{ invoice.status }}">{{ invoice.status }}</span></td>
+            <td>{{ invoice.total_amount|xof }}</td>
+            <td><span class="status-badge status-{{ invoice.status }}">{{ invoice.status|status_label }}</span></td>
             <td>{{ invoice.issue_date }}</td>
           </tr>
         {% else %}

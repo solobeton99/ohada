@@ -1,10 +1,10 @@
 {% extends 'base.html' %}
-{% block title %}Analytics & IA{% endblock %}
+{% block title %}Analyses & IA{% endblock %}
 {% block content %}
 <div class="page-header d-flex justify-content-between align-items-center mb-4">
   <div>
-    <span class="eyebrow">Data Science</span>
-    <h2 class="page-title mb-0">Business Analytics & IA</h2>
+    <span class="eyebrow">Science des données</span>
+    <h2 class="page-title mb-0">Analyses & IA</h2>
   </div>
   <div class="company-pill">{{ company.name }}</div>
 </div>
@@ -46,7 +46,7 @@
                 <td>{{ item.file_type|upper }}</td>
                 <td>{{ item.row_count }}</td>
                 <td>{{ item.column_count }}</td>
-                <td><span class="status-badge status-posted">{{ item.status }}</span></td>
+                <td><span class="status-badge status-posted">{{ item.status|status_label }}</span></td>
               </tr>
             {% else %}
               <tr>
@@ -72,7 +72,7 @@
       <div class="col-md-3">
         <div class="stat-card stat-card-blue">
           <div class="stat-label">{{ kpi.label }}</div>
-          <div class="stat-value">{{ '%.2f'|format(kpi.value) }}</div>
+          <div class="stat-value">{{ kpi.value|thousands }}</div>
           <div class="stat-meta">Δ {{ '%.2f'|format(kpi.delta) }}%</div>
         </div>
       </div>
@@ -124,7 +124,7 @@
 
     <div class="col-lg-6">
       <div class="section-card">
-        <div class="section-header"><h4>AI Analyst</h4></div>
+        <div class="section-header"><h4>Analyste IA</h4></div>
         <form action="{{ url_for('analytics_ask', upload_id=selected.id) }}" method="post" class="mt-3">
           <div class="mb-3">
             <textarea class="form-control" name="question" rows="4" placeholder="Ex: Quel produit est le plus rentable ? Pourquoi la revenue a chuté en Mars ? Prévision de ventes sur 6 mois ?"></textarea>

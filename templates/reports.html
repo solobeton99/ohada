@@ -13,29 +13,25 @@
   <div class="col-md-3">
     <div class="stat-card stat-card-blue">
       <div class="stat-label">Actifs</div>
-      <div class="stat-value">{{ '%.2f'|format(summary.assets) }}</div>
-      <div class="stat-meta">FCFA</div>
+      <div class="stat-value">{{ summary.assets|xof }}</div>
     </div>
   </div>
   <div class="col-md-3">
     <div class="stat-card stat-card-green">
       <div class="stat-label">Passifs</div>
-      <div class="stat-value">{{ '%.2f'|format(summary.liabilities) }}</div>
-      <div class="stat-meta">FCFA</div>
+      <div class="stat-value">{{ summary.liabilities|xof }}</div>
     </div>
   </div>
   <div class="col-md-3">
     <div class="stat-card stat-card-purple">
       <div class="stat-label">Capitaux propres</div>
-      <div class="stat-value">{{ '%.2f'|format(summary.equity) }}</div>
-      <div class="stat-meta">FCFA</div>
+      <div class="stat-value">{{ summary.equity|xof }}</div>
     </div>
   </div>
   <div class="col-md-3">
     <div class="stat-card stat-card-gold">
       <div class="stat-label">Résultat net</div>
-      <div class="stat-value">{{ '%.2f'|format(summary.net_result) }}</div>
-      <div class="stat-meta">FCFA</div>
+      <div class="stat-value">{{ summary.net_result|xof }}</div>
     </div>
   </div>
 </div>
@@ -49,12 +45,12 @@
       <div class="table-wrap mt-3">
         <table class="table modern-table">
           <tbody>
-            <tr><th scope="row">Trésorerie</th><td>{{ '%.2f'|format(summary.cash_total) }}</td></tr>
-            <tr><th scope="row">TVA à payer</th><td>{{ '%.2f'|format(summary.vat_due) }}</td></tr>
-            <tr><th scope="row">Capital de travail</th><td>{{ '%.2f'|format(summary.working_capital) }}</td></tr>
-            <tr><th scope="row">Marge nette</th><td>{{ '%.2f'|format(summary.margin_rate) }} %</td></tr>
-            <tr><th scope="row">Revenus</th><td>{{ '%.2f'|format(summary.income) }}</td></tr>
-            <tr><th scope="row">Dépenses</th><td>{{ '%.2f'|format(summary.expenses) }}</td></tr>
+            <tr><th scope="row">Trésorerie</th><td>{{ summary.cash_total|xof }}</td></tr>
+            <tr><th scope="row">TVA à payer</th><td>{{ summary.vat_due|xof }}</td></tr>
+            <tr><th scope="row">Capital de travail</th><td>{{ summary.working_capital|xof }}</td></tr>
+            <tr><th scope="row">Marge nette</th><td>{{ '%.1f'|format(summary.margin_rate) }} %</td></tr>
+            <tr><th scope="row">Revenus</th><td>{{ summary.income|xof }}</td></tr>
+            <tr><th scope="row">Dépenses</th><td>{{ summary.expenses|xof }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -80,7 +76,7 @@
               <tr>
                 <td>{{ row.code }} · {{ row.name }}</td>
                 <td>{{ row.class|account_class_label }}</td>
-                <td>{{ '%.2f'|format(row.balance) }}</td>
+                <td>{{ row.balance|xof }}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -112,7 +108,7 @@
             <td>{{ row.name }}</td>
             <td>{{ row.class|account_class_label }}</td>
             <td>{{ row.type|account_type_label }}</td>
-            <td>{{ '%.2f'|format(row.balance) }}</td>
+            <td>{{ row.balance|xof }}</td>
           </tr>
         {% endfor %}
       </tbody>

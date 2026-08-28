@@ -16,8 +16,7 @@
   <div class="col-12 col-md-4">
     <div class="stat-card stat-card-blue">
       <div class="stat-label">Solde total</div>
-      <div class="stat-value">{{ '%.2f'|format(total_balance) }}</div>
-      <div class="stat-meta">{{ company.currency }}</div>
+      <div class="stat-value">{{ (total_balance)|xof }}</div>
     </div>
   </div>
   <div class="col-12 col-md-4">
@@ -67,7 +66,7 @@
                 </td>
                 <td>{{ account.bank_name or '—' }}</td>
                 <td>{{ account.currency }}</td>
-                <td>{{ '%.2f'|format(account.current_balance or 0.0) }}</td>
+                <td>{{ (account.current_balance or 0.0)|xof }}</td>
                 <td>
                   {% if account.is_active %}
                     <span class="status-badge status-posted">Actif</span>
@@ -112,7 +111,7 @@
                     <span class="status-badge status-draft">Débit</span>
                   {% endif %}
                 </td>
-                <td>{{ '%.2f'|format(txn.amount or 0.0) }}</td>
+                <td>{{ (txn.amount or 0.0)|xof }}</td>
               </tr>
             {% else %}
               <tr>

@@ -1322,7 +1322,18 @@ body.dashboard-focus-mode .row.g-4.mt-4 > .col-lg-8 {
   justify-content: center;
   border-radius: 12px;
   background: linear-gradient(135deg, #E0EBFF, #D8F5E7);
-  font-size: 1.2rem;
+  color: var(--brand-blue);
+  flex: none;
+}
+
+.action-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .action-item span:last-child {

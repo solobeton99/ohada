@@ -1,24 +1,24 @@
 {% extends 'base.html' %}
-{% block title %}Payments{% endblock %}
+{% block title %}Paiements{% endblock %}
 {% block content %}
-<h2 class="mb-4">Payments</h2>
+<h2 class="mb-4">Paiements</h2>
 <div class="card shadow-sm mb-4">
   <div class="card-body">
     <form method="post">
       <div class="row g-3">
-        <div class="col-md-4"><label class="form-label">Invoice</label><select class="form-select" name="invoice_id"><option value="">-- Select invoice --</option>{% for invoice in invoices %}<option value="{{ invoice.id }}">{{ invoice.invoice_number }}</option>{% endfor %}</select></div>
-        <div class="col-md-4"><label class="form-label">Customer</label><select class="form-select" name="customer_id"><option value="">-- Select customer --</option>{% for customer in customers %}<option value="{{ customer.id }}">{{ customer.name }}</option>{% endfor %}</select></div>
-        <div class="col-md-4"><label class="form-label">Amount</label><input class="form-control" type="number" step="0.01" name="amount" value="0"></div>
+        <div class="col-md-4"><label class="form-label">Facture</label><select class="form-select" name="invoice_id"><option value="">-- Sélectionner une facture --</option>{% for invoice in invoices %}<option value="{{ invoice.id }}">{{ invoice.invoice_number }}</option>{% endfor %}</select></div>
+        <div class="col-md-4"><label class="form-label">Client</label><select class="form-select" name="customer_id"><option value="">-- Sélectionner un client --</option>{% for customer in customers %}<option value="{{ customer.id }}">{{ customer.name }}</option>{% endfor %}</select></div>
+        <div class="col-md-4"><label class="form-label">Montant</label><input class="form-control" type="number" step="0.01" name="amount" value="0"></div>
       </div>
-      <button type="submit" class="btn btn-primary mt-3">Record payment</button>
+      <button type="submit" class="btn btn-primary mt-3">Enregistrer le paiement</button>
     </form>
   </div>
 </div>
 <table class="table table-striped table-bordered">
-  <thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th></tr></thead>
+  <thead><tr><th>Facture</th><th>Client</th><th>Montant</th></tr></thead>
   <tbody>
     {% for payment in payments %}
-      <tr><td>{{ payment.invoice_id or 'Cash' }}</td><td>{{ payment.customer_id }}</td><td>{{ payment.amount }}</td></tr>
+      <tr><td>{{ payment.invoice_id or 'Espèces' }}</td><td>{{ payment.customer_id }}</td><td>{{ payment.amount|xof }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
