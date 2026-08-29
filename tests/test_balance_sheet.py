@@ -111,3 +111,44 @@ def test_reports_page_shows_no_integrity_banner(client):
     assert resp.status_code == 200
     text = resp.get_data(as_text=True)
     assert "écart de bilan" not in text
+
+
+def test_tafire_reconciles_for_vat_bearing_sale(client):
+    """Regression: the TAFIRE (cash-flow reconciliation) used to ignore TVA
+    à payer / TVA récupérable entirely, so any company with outstanding VAT
+    — i.e. almost every real one — got a false "doesn't reconcile" banner
+    even though the balance sheet itself ties out perfectly."""
+    _login(client)
+    with app_module.app.app_context():
+        company = app_module.Company.query.first()
+        journal = app_module.Journal.query.filter_by(company_id=company.id, code="GEN").first()
+        receivables = app_module.Account.query.filter_by(company_id=company.id, account_code="411").first()
+        sales = app_module.Account.query.filter_by(company_id=company.id, account_code="701").first()
+        vat = app_module.Account.query.filter_by(company_id=company.id, account_code="4431").first()
+        journal_id, receivables_id, sales_id, vat_id = journal.id, receivables.id, sales.id, vat.id
+
+    client.post(
+        "/journal_entries",
+        data={
+            "journal_id": str(journal_id),
+            "reference": "TEST-VAT-SALE",
+            "description": "Vente avec TVA collectée",
+            "account_id[]": [str(receivables_id), str(sales_id), str(vat_id)],
+            "debit[]": ["118000", "0", "0"],
+            "credit[]": ["0", "100000", "18000"],
+        },
+        follow_redirects=True,
+    )
+
+    with app_module.app.app_context():
+        company = app_module.Company.query.first()
+        assert app_module.JournalEntry.query.filter_by(company_id=company.id, reference="TEST-VAT-SALE").first() is not None
+        balance_ok, delta = app_module.verify_balance_sheet(company.id)
+        assert balance_ok, f"Balance sheet broke after posting a VAT-bearing entry: delta={delta}"
+
+        statements = app_module.get_financial_statement_data(company.id)
+        tafire = statements["tafire"]
+        assert tafire["reconciles"], (
+            f"TAFIRE variation de trésorerie ({tafire['variation_tresorerie']}) "
+            f"does not match trésorerie actuelle ({tafire['tresorerie_actuelle']})"
+        )

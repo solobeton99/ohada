@@ -3236,7 +3236,7 @@ def get_financial_statement_data(company_id: int):
 
     cash_flow = [
         {"label": "Solde de trésorerie (Caisse + Banques)", "value": cash_and_bank},
-        {"label": "Flux nets opérationnels", "value": max(pl["net_result"], 0.0)},
+        {"label": "Flux nets opérationnels", "value": pl["net_result"]},
         {"label": "Disponibilités nettes", "value": cash_and_bank},
     ]
 
@@ -3248,7 +3248,7 @@ def get_financial_statement_data(company_id: int):
     ]
 
     ressources_durables = [
-        {"label": "Capacité d'autofinancement (Résultat net)", "value": max(equity["net_result"], 0.0)},
+        {"label": "Capacité d'autofinancement (Résultat net)", "value": equity["net_result"]},
         {"label": "Augmentation de capital", "value": equity["equity_accounts_total"]},
         {"label": "Nouvelles dettes financières", "value": 0.0},
     ]
@@ -3261,7 +3261,12 @@ def get_financial_statement_data(company_id: int):
     ]
     total_emplois_durables = sum(item["value"] for item in emplois_durables)
 
-    variation_bfr = receivables - suppliers_liability
+    # BFR (besoin en fonds de roulement) = operating assets tied up in the
+    # cycle minus operating liabilities financing it. Must include TVA
+    # récupérable/à payer and any other misc liability, or the TAFIRE will
+    # never reconcile with the actual cash balance for any company that has
+    # outstanding VAT (i.e. almost every real company).
+    variation_bfr = (receivables + other_assets) - (suppliers_liability + vat_liability + other_liabilities)
     variation_tresorerie = total_ressources_durables - total_emplois_durables - variation_bfr
 
     tafire = {
