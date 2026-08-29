@@ -938,30 +938,48 @@ def set_setting(key: str, value: str) -> None:
     db.session.commit()
 
 
+def _smtp_send(msg) -> None:
+    """Open an SMTP connection per the Admin Settings and send `msg`. STARTTLS
+    is attempted whenever the server offers it — not just when credentials are
+    present — because most relays on port 587 (Gmail included) require the
+    STARTTLS handshake before accepting *any* command, authenticated or not;
+    only trying it when a password was set caused "Must issue a STARTTLS
+    command first" for any server that mandates it. Port 465 uses implicit
+    TLS instead, so it skips the explicit STARTTLS step."""
+    import smtplib
+    smtp_host = get_setting("smtp_host", "")
+    smtp_port = int(get_setting("smtp_port", "587") or 587)
+    smtp_user = get_setting("smtp_username", "")
+    smtp_pass = get_setting("smtp_password", "")
+
+    smtp_cls = smtplib.SMTP_SSL if smtp_port == 465 else smtplib.SMTP
+    with smtp_cls(smtp_host, smtp_port, timeout=10) as s:
+        if smtp_port != 465:
+            try:
+                s.starttls()
+            except smtplib.SMTPNotSupportedError:
+                pass
+        if smtp_user and smtp_pass:
+            s.login(smtp_user, smtp_pass)
+        s.send_message(msg)
+
+
 def send_email(to_email: str, subject: str, body: str) -> bool:
     """Send a plain-text email via the SMTP settings configured in Admin
     Settings. Returns False (never raises) if SMTP isn't configured or the
     send fails, so callers can fall back gracefully."""
     smtp_host = get_setting("smtp_host", "")
     smtp_from = get_setting("smtp_from_email", "")
-    smtp_port = int(get_setting("smtp_port", "587") or 587)
-    smtp_user = get_setting("smtp_username", "")
-    smtp_pass = get_setting("smtp_password", "")
     if not (smtp_host and smtp_from and to_email):
         return False
     try:
-        import smtplib
         from email.message import EmailMessage
         msg = EmailMessage()
         msg["Subject"] = subject
         msg["From"] = smtp_from
         msg["To"] = to_email
         msg.set_content(body)
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as s:
-            if smtp_user and smtp_pass:
-                s.starttls()
-                s.login(smtp_user, smtp_pass)
-            s.send_message(msg)
+        _smtp_send(msg)
         return True
     except Exception:
         return False
@@ -973,9 +991,6 @@ def send_email_multipart(to_email: str, subject: str, text_body: str, html_body:
     the failure reason, so delivery logs can show why a send failed."""
     smtp_host = get_setting("smtp_host", "")
     smtp_from = get_setting("smtp_from_email", "")
-    smtp_port = int(get_setting("smtp_port", "587") or 587)
-    smtp_user = get_setting("smtp_username", "")
-    smtp_pass = get_setting("smtp_password", "")
     if not smtp_host:
         return False, "SMTP non configuré (Réglages du SaaS)."
     if not smtp_from:
@@ -983,7 +998,6 @@ def send_email_multipart(to_email: str, subject: str, text_body: str, html_body:
     if not to_email:
         return False, "Adresse destinataire manquante."
     try:
-        import smtplib
         from email.message import EmailMessage
         msg = EmailMessage()
         msg["Subject"] = subject
@@ -992,11 +1006,7 @@ def send_email_multipart(to_email: str, subject: str, text_body: str, html_body:
         msg.set_content(text_body)
         if html_body:
             msg.add_alternative(html_body, subtype="html")
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as s:
-            if smtp_user and smtp_pass:
-                s.starttls()
-                s.login(smtp_user, smtp_pass)
-            s.send_message(msg)
+        _smtp_send(msg)
         return True, ""
     except Exception as exc:
         return False, str(exc)
