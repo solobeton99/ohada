@@ -1518,6 +1518,38 @@ body.dashboard-focus-mode .row.g-4.mt-4 > .col-lg-8 {
   height: 30px;
 }
 
+.help-float {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 5.5rem;
+  z-index: 1050;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--brand-blue);
+  border: none;
+  color: #fff;
+  font-size: 1.5rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 28px rgba(45, 103, 246, 0.4);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.help-float:hover {
+  transform: translateY(-2px) scale(1.05);
+  box-shadow: 0 16px 32px rgba(45, 103, 246, 0.5);
+  color: #fff;
+}
+
+.help-modal-list {
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
 .contact-info-list {
   list-style: none;
   padding: 0;
