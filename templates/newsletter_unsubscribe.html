@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}Désinscription{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-6">
+    <div class="card shadow-sm">
+      <div class="card-body p-4 text-center">
+        {% if valid %}
+          <h2 class="mb-3">Vous êtes désinscrit(e)</h2>
+          <p class="text-muted">L’adresse <strong>{{ email }}</strong> ne recevra plus la newsletter OHADA360.com.</p>
+          <p class="text-muted">Vous pouvez vous réabonner à tout moment depuis la page d’accueil.</p>
+        {% else %}
+          <h2 class="mb-3">Lien invalide</h2>
+          <p class="text-muted">Ce lien de désinscription n’est pas valide ou a déjà été utilisé.</p>
+        {% endif %}
+        <a href="{{ url_for('index') }}" class="btn btn-primary mt-3">Retour à l’accueil</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

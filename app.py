@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import calendar
 from datetime import date, datetime, timedelta
 from io import BytesIO, StringIO
 from pathlib import Path
 import secrets
 
-from flask import Flask, Response, flash, redirect, render_template, request, url_for
+from flask import Flask, Response, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import (
     LoginManager,
     UserMixin,
@@ -219,6 +220,36 @@ PAGE_HELP_CONTENT = {
         "points": [
             ("Basculer", "cliquez sur une société pour la rendre active — toutes les pages afficheront alors ses données."),
             ("Ajouter une société", "créez une nouvelle société si votre plan dispose de quota disponible."),
+        ],
+    },
+    "admin_newsletter_subscribers": {
+        "title": "Comment gérer les abonnés à la newsletter",
+        "intro": "Chaque nouvel utilisateur est abonné par défaut. La désinscription est toujours réversible depuis cette page.",
+        "points": [
+            ("Ajouter un abonné", "inscrivez manuellement une adresse e-mail, par exemple pour un prospect."),
+            ("Désabonner / Réabonner", "bascule le statut sans supprimer l'historique."),
+            ("Supprimer", "retire définitivement l'abonné et son historique de livraison — à utiliser pour une demande de suppression de données."),
+            ("Exporter CSV", "téléchargez la liste complète pour l'utiliser ailleurs."),
+        ],
+    },
+    "admin_newsletter_campaigns": {
+        "title": "Comment gérer les campagnes newsletter",
+        "intro": "Créez, programmez et suivez l'envoi de vos newsletters.",
+        "points": [
+            ("Nouvelle newsletter", "rédigez un brouillon avec l'éditeur de texte enrichi."),
+            ("Aperçu", "voit exactement ce que recevront vos abonnés, avec le lien de désinscription."),
+            ("Programmer", "choisissez une date, une heure et un fuseau horaire — la tâche planifiée l'enverra automatiquement."),
+            ("Envoyer maintenant", "déclenche l'envoi immédiat à tous les abonnés actifs."),
+            ("Journal d'envoi", "détail des livraisons réussies et échouées pour une newsletter déjà envoyée."),
+        ],
+    },
+    "admin_cron_jobs": {
+        "title": "Comment fonctionnent les tâches planifiées",
+        "intro": "La tâche « Newsletter » recherche les campagnes programmées dont l'heure est arrivée et les envoie automatiquement.",
+        "points": [
+            ("Planification", "définie dans vercel.json — la plateforme d'hébergement déclenche l'appel à intervalle régulier."),
+            ("Exécuter maintenant", "lance la même logique immédiatement, utile pour tester sans attendre le prochain cycle."),
+            ("Historique", "les 10 dernières exécutions, avec leur statut et un résumé des envois."),
         ],
     },
 }
@@ -602,6 +633,70 @@ class ContactMessage(db.Model):
     emailed = db.Column(db.Boolean, default=False)
 
 
+class NewsletterSubscriber(db.Model):
+    __tablename__ = "newsletter_subscribers"
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(180), unique=True, nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    status = db.Column(db.String(20), default="subscribed")  # subscribed | unsubscribed
+    source = db.Column(db.String(40), default="homepage")  # homepage | registration | admin
+    subscribed_at = db.Column(db.DateTime, default=datetime.utcnow)
+    unsubscribed_at = db.Column(db.DateTime, nullable=True)
+    unsubscribe_token = db.Column(db.String(64), unique=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = db.relationship("User")
+
+
+class Newsletter(db.Model):
+    __tablename__ = "newsletters"
+
+    id = db.Column(db.Integer, primary_key=True)
+    subject = db.Column(db.String(255), nullable=False)
+    content = db.Column(db.Text, nullable=False, default="")  # HTML body
+    status = db.Column(db.String(20), default="draft")  # draft|scheduled|sending|sent|failed
+    scheduled_at = db.Column(db.DateTime, nullable=True)  # stored in UTC
+    timezone = db.Column(db.String(60), default="UTC")
+    sent_at = db.Column(db.DateTime, nullable=True)
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    error_message = db.Column(db.Text, default="")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    author = db.relationship("User")
+    deliveries = db.relationship("NewsletterDelivery", back_populates="newsletter", cascade="all, delete-orphan")
+
+
+class NewsletterDelivery(db.Model):
+    __tablename__ = "newsletter_deliveries"
+
+    id = db.Column(db.Integer, primary_key=True)
+    newsletter_id = db.Column(db.Integer, db.ForeignKey("newsletters.id"), nullable=False)
+    subscriber_id = db.Column(db.Integer, db.ForeignKey("newsletter_subscribers.id"), nullable=False)
+    status = db.Column(db.String(20), default="pending")  # pending|sent|failed
+    error_message = db.Column(db.Text, default="")
+    sent_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    newsletter = db.relationship("Newsletter", back_populates="deliveries")
+    subscriber = db.relationship("NewsletterSubscriber")
+
+    __table_args__ = (db.UniqueConstraint("newsletter_id", "subscriber_id", name="uq_newsletter_subscriber_delivery"),)
+
+
+class CronJobRun(db.Model):
+    __tablename__ = "cron_job_runs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    job_name = db.Column(db.String(80), nullable=False)
+    status = db.Column(db.String(20), default="success")  # success|failed
+    detail = db.Column(db.Text, default="")
+    started_at = db.Column(db.DateTime, default=datetime.utcnow)
+    finished_at = db.Column(db.DateTime, nullable=True)
+
+
 def ensure_schema_compatibility() -> None:
     """Add columns introduced after the initial schema, for databases created
     by an older version of the app. Uses SQLAlchemy's inspector rather than
@@ -692,6 +787,7 @@ def create_app() -> Flask:
         seed_data(app)
         migrate_accounts_to_syscohada()
         migrate_journal_names_to_french()
+        backfill_newsletter_subscribers()
 
     return app
 
@@ -854,6 +950,243 @@ def send_email(to_email: str, subject: str, body: str) -> bool:
         return True
     except Exception:
         return False
+
+
+def send_email_multipart(to_email: str, subject: str, text_body: str, html_body: str | None = None) -> tuple[bool, str]:
+    """Like send_email, but supports an HTML alternative part (for
+    newsletters) and returns (success, error_message) instead of swallowing
+    the failure reason, so delivery logs can show why a send failed."""
+    smtp_host = get_setting("smtp_host", "")
+    smtp_from = get_setting("smtp_from_email", "")
+    smtp_port = int(get_setting("smtp_port", "587") or 587)
+    smtp_user = get_setting("smtp_username", "")
+    smtp_pass = get_setting("smtp_password", "")
+    if not smtp_host:
+        return False, "SMTP non configuré (Réglages du SaaS)."
+    if not smtp_from:
+        return False, "Aucune adresse d'expédition configurée (Réglages du SaaS)."
+    if not to_email:
+        return False, "Adresse destinataire manquante."
+    try:
+        import smtplib
+        from email.message import EmailMessage
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = smtp_from
+        msg["To"] = to_email
+        msg.set_content(text_body)
+        if html_body:
+            msg.add_alternative(html_body, subtype="html")
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as s:
+            if smtp_user and smtp_pass:
+                s.starttls()
+                s.login(smtp_user, smtp_pass)
+            s.send_message(msg)
+        return True, ""
+    except Exception as exc:
+        return False, str(exc)
+
+
+def generate_unsubscribe_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def ensure_newsletter_subscription(email: str, user_id: int | None = None, source: str = "homepage"):
+    """Get-or-create a NewsletterSubscriber for this email. Never silently
+    resubscribes someone who previously unsubscribed — an explicit opt-out
+    must stay respected until the person opts back in themselves. Returns
+    (subscriber, created: bool, already_subscribed: bool)."""
+    email = (email or "").strip().lower()
+    existing = NewsletterSubscriber.query.filter(db.func.lower(NewsletterSubscriber.email) == email).first()
+    if existing:
+        if user_id and not existing.user_id:
+            existing.user_id = user_id
+            db.session.commit()
+        return existing, False, existing.status == "subscribed"
+
+    subscriber = NewsletterSubscriber(
+        email=email,
+        user_id=user_id,
+        status="subscribed",
+        source=source,
+        subscribed_at=datetime.utcnow(),
+        unsubscribe_token=generate_unsubscribe_token(),
+    )
+    db.session.add(subscriber)
+    db.session.commit()
+    return subscriber, True, True
+
+
+def subscribe_or_reactivate(email: str, source: str = "homepage", user_id: int | None = None):
+    """Explicit opt-in path (homepage form, admin manual add). Unlike
+    ensure_newsletter_subscription, a person filling out the subscribe form
+    themselves IS fresh consent, so this reactivates a prior unsubscribe.
+    Returns (subscriber, created: bool, reactivated: bool)."""
+    email = (email or "").strip().lower()
+    existing = NewsletterSubscriber.query.filter(db.func.lower(NewsletterSubscriber.email) == email).first()
+    if existing:
+        reactivated = existing.status != "subscribed"
+        if reactivated:
+            existing.status = "subscribed"
+            existing.subscribed_at = datetime.utcnow()
+            existing.unsubscribed_at = None
+        if user_id and not existing.user_id:
+            existing.user_id = user_id
+        db.session.commit()
+        return existing, False, reactivated
+
+    subscriber = NewsletterSubscriber(
+        email=email,
+        user_id=user_id,
+        status="subscribed",
+        source=source,
+        subscribed_at=datetime.utcnow(),
+        unsubscribe_token=generate_unsubscribe_token(),
+    )
+    db.session.add(subscriber)
+    db.session.commit()
+    return subscriber, True, False
+
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def backfill_newsletter_subscribers() -> None:
+    """One-time (idempotent) backfill: every existing user who predates the
+    newsletter system gets subscribed by default, same as new signups."""
+    existing_emails = {e.lower() for (e,) in db.session.query(NewsletterSubscriber.email).all()}
+    for user in User.query.all():
+        if user.email.lower() in existing_emails:
+            continue
+        db.session.add(NewsletterSubscriber(
+            email=user.email.lower(),
+            user_id=user.id,
+            status="subscribed",
+            source="registration",
+            subscribed_at=user.created_at or datetime.utcnow(),
+            unsubscribe_token=generate_unsubscribe_token(),
+        ))
+        existing_emails.add(user.email.lower())
+    db.session.commit()
+
+
+def build_newsletter_html(subject: str, content_html: str, unsubscribe_url: str) -> str:
+    """Wrap the composer's HTML content in a minimal email-safe shell with
+    sender identification and a required unsubscribe link, per newsletter
+    compliance requirements."""
+    sender_name = get_setting("smtp_from_email", "OHADA360.com")
+    return f"""<!doctype html>
+<html><head><meta charset="utf-8"><title>{subject}</title></head>
+<body style="margin:0;padding:0;background:#f4f6fb;font-family:Arial,Helvetica,sans-serif;color:#1e293b;">
+  <div style="max-width:640px;margin:0 auto;padding:24px;">
+    <div style="background:#ffffff;border-radius:12px;padding:32px;">
+      {content_html}
+    </div>
+    <div style="text-align:center;color:#94a3b8;font-size:12px;padding:20px 12px;">
+      <p>Envoyé par OHADA360.com &lt;{sender_name}&gt;</p>
+      <p><a href="{unsubscribe_url}" style="color:#2d67f6;">Se désinscrire de cette newsletter</a></p>
+    </div>
+  </div>
+</body></html>"""
+
+
+def build_newsletter_text(content_html: str, unsubscribe_url: str) -> str:
+    """Very small HTML→text fallback: strip tags for the plain-text part
+    every compliant newsletter must also carry."""
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", content_html, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"</p>", "\n\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return f"{text}\n\n---\nSe désinscrire : {unsubscribe_url}"
+
+
+def process_scheduled_newsletters() -> dict:
+    """Core cron logic: find newsletters whose scheduled time has arrived,
+    claim them atomically (so two overlapping cron runs can't both process
+    the same one), send to every currently-subscribed recipient, and record
+    a NewsletterDelivery row per recipient (unique per newsletter+subscriber
+    so a re-run never double-sends). Called by both the /cron/newsletters
+    endpoint and the admin "Exécuter maintenant" button — one code path."""
+    started_at = datetime.utcnow()
+    due = Newsletter.query.filter(
+        Newsletter.status == "scheduled",
+        Newsletter.scheduled_at <= started_at,
+    ).all()
+
+    total_sent = 0
+    total_failed = 0
+    processed_newsletters = 0
+
+    for newsletter in due:
+        # Atomic claim: only proceed if we're the one flipping draft->sending.
+        # Guards against a second overlapping cron invocation grabbing it too.
+        claimed = (
+            db.session.query(Newsletter)
+            .filter(Newsletter.id == newsletter.id, Newsletter.status == "scheduled")
+            .update({"status": "sending"})
+        )
+        db.session.commit()
+        if not claimed:
+            continue
+
+        processed_newsletters += 1
+        subscribers = NewsletterSubscriber.query.filter_by(status="subscribed").all()
+        already_delivered_ids = {
+            d.subscriber_id
+            for d in NewsletterDelivery.query.filter_by(newsletter_id=newsletter.id).all()
+        }
+
+        newsletter_failed = 0
+        newsletter_sent = 0
+        for subscriber in subscribers:
+            if subscriber.id in already_delivered_ids:
+                continue
+            unsubscribe_url = url_for("newsletter_unsubscribe", token=subscriber.unsubscribe_token, _external=True)
+            html_body = build_newsletter_html(newsletter.subject, newsletter.content, unsubscribe_url)
+            text_body = build_newsletter_text(newsletter.content, unsubscribe_url)
+            ok, error = send_email_multipart(subscriber.email, newsletter.subject, text_body, html_body)
+            delivery = NewsletterDelivery(
+                newsletter_id=newsletter.id,
+                subscriber_id=subscriber.id,
+                status="sent" if ok else "failed",
+                error_message="" if ok else error,
+                sent_at=datetime.utcnow() if ok else None,
+            )
+            db.session.add(delivery)
+            db.session.commit()
+            if ok:
+                newsletter_sent += 1
+                total_sent += 1
+            else:
+                newsletter_failed += 1
+                total_failed += 1
+
+        newsletter.sent_at = datetime.utcnow()
+        if newsletter_sent == 0 and newsletter_failed > 0:
+            newsletter.status = "failed"
+            newsletter.error_message = f"{newsletter_failed} envoi(s) échoué(s), 0 réussi."
+        else:
+            newsletter.status = "sent"
+            if newsletter_failed:
+                newsletter.error_message = f"{newsletter_failed} envoi(s) échoué(s) sur {newsletter_sent + newsletter_failed}."
+        db.session.commit()
+
+    summary = {
+        "processed_newsletters": processed_newsletters,
+        "emails_sent": total_sent,
+        "emails_failed": total_failed,
+    }
+    run = CronJobRun(
+        job_name="newsletters",
+        status="failed" if total_failed and not total_sent and processed_newsletters else "success",
+        detail=f"{processed_newsletters} newsletter(s) traitée(s), {total_sent} envoi(s) réussi(s), {total_failed} échec(s).",
+        started_at=started_at,
+        finished_at=datetime.utcnow(),
+    )
+    db.session.add(run)
+    db.session.commit()
+    return summary
 
 
 def get_user_companies(user):
@@ -1778,6 +2111,37 @@ def contact():
     return render_template("contact.html", form_data=None)
 
 
+@app.route("/newsletter/subscribe", methods=["POST"])
+def newsletter_subscribe():
+    email = request.form.get("email", "").strip()
+    redirect_target = request.form.get("next") or url_for("index")
+
+    if not email or not EMAIL_RE.match(email):
+        flash("Merci de renseigner une adresse e-mail valide.", "error")
+        return redirect(f"{redirect_target}#newsletter")
+
+    subscriber, created, reactivated = subscribe_or_reactivate(email, source="homepage")
+    if created or reactivated:
+        flash("Merci ! Votre inscription à la newsletter est confirmée.", "success")
+    else:
+        flash("Cette adresse est déjà abonnée à la newsletter.", "success")
+    return redirect(f"{redirect_target}#newsletter")
+
+
+@app.route("/newsletter/unsubscribe/<string:token>")
+def newsletter_unsubscribe(token):
+    subscriber = NewsletterSubscriber.query.filter_by(unsubscribe_token=token).first()
+    if not subscriber:
+        return render_template("newsletter_unsubscribe.html", valid=False), 404
+
+    if subscriber.status != "unsubscribed":
+        subscriber.status = "unsubscribed"
+        subscriber.unsubscribed_at = datetime.utcnow()
+        db.session.commit()
+
+    return render_template("newsletter_unsubscribe.html", valid=True, email=subscriber.email)
+
+
 @app.route("/register", methods=["GET", "POST"])
 def register():
     plans = MembershipPlan.query.order_by(MembershipPlan.price_monthly.asc()).all()
@@ -1851,6 +2215,7 @@ def register():
             ensure_user_company_membership(user, company, role="admin")
 
         db.session.commit()
+        ensure_newsletter_subscription(email, user_id=user.id, source="registration")
         login_user(user)
         if invite:
             flash("Inscription terminée. Votre demande d'accès à la société est en attente de validation par un administrateur.", "success")
@@ -2544,6 +2909,410 @@ def admin_set_user_plan(user_id):
     db.session.commit()
     flash(f"Plan de {user.name} mis à jour vers {plan.display_name or plan.name if plan else 'Aucun'}.", "success")
     return redirect(url_for("admin_users"))
+
+
+def require_platform_admin():
+    """Guard for admin-only routes below. Returns a redirect Response to
+    bounce non-admins, or None if the current user may proceed."""
+    if not current_user.is_authenticated or not current_user.is_platform_admin:
+        flash("Seuls les administrateurs peuvent accéder à cette page.", "error")
+        return redirect(url_for("dashboard"))
+    return None
+
+
+# ----------------- Newsletter: admin subscriber management -----------------
+@app.route("/admin/newsletter/subscribers")
+@login_required
+def admin_newsletter_subscribers():
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    q = (request.args.get("q") or "").strip()
+    status = (request.args.get("status") or "").strip()
+
+    query = NewsletterSubscriber.query
+    if q:
+        query = query.filter(NewsletterSubscriber.email.ilike(f"%{q}%"))
+    if status in {"subscribed", "unsubscribed"}:
+        query = query.filter_by(status=status)
+
+    subscribers = query.order_by(NewsletterSubscriber.created_at.desc()).all()
+    total_subscribed = NewsletterSubscriber.query.filter_by(status="subscribed").count()
+    total_unsubscribed = NewsletterSubscriber.query.filter_by(status="unsubscribed").count()
+
+    return render_template(
+        "admin_newsletter_subscribers.html",
+        subscribers=subscribers,
+        q=q,
+        status=status,
+        total_subscribed=total_subscribed,
+        total_unsubscribed=total_unsubscribed,
+    )
+
+
+@app.route("/admin/newsletter/subscribers/add", methods=["POST"])
+@login_required
+def admin_newsletter_add_subscriber():
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    email = request.form.get("email", "").strip()
+    if not email or not EMAIL_RE.match(email):
+        flash("Adresse e-mail invalide.", "error")
+        return redirect(url_for("admin_newsletter_subscribers"))
+
+    subscriber, created, reactivated = subscribe_or_reactivate(email, source="admin")
+    if created:
+        flash(f"{email} ajouté(e) aux abonnés.", "success")
+    elif reactivated:
+        flash(f"{email} était désabonné(e) — réabonné(e).", "success")
+    else:
+        flash(f"{email} est déjà abonné(e).", "success")
+    return redirect(url_for("admin_newsletter_subscribers"))
+
+
+@app.route("/admin/newsletter/subscribers/<int:subscriber_id>/unsubscribe", methods=["POST"])
+@login_required
+def admin_newsletter_unsubscribe_subscriber(subscriber_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    subscriber = NewsletterSubscriber.query.get_or_404(subscriber_id)
+    subscriber.status = "unsubscribed"
+    subscriber.unsubscribed_at = datetime.utcnow()
+    db.session.commit()
+    flash(f"{subscriber.email} désabonné(e).", "success")
+    return redirect(url_for("admin_newsletter_subscribers"))
+
+
+@app.route("/admin/newsletter/subscribers/<int:subscriber_id>/resubscribe", methods=["POST"])
+@login_required
+def admin_newsletter_resubscribe_subscriber(subscriber_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    subscriber = NewsletterSubscriber.query.get_or_404(subscriber_id)
+    subscriber.status = "subscribed"
+    subscriber.subscribed_at = datetime.utcnow()
+    subscriber.unsubscribed_at = None
+    db.session.commit()
+    flash(f"{subscriber.email} réabonné(e).", "success")
+    return redirect(url_for("admin_newsletter_subscribers"))
+
+
+@app.route("/admin/newsletter/subscribers/<int:subscriber_id>/delete", methods=["POST"])
+@login_required
+def admin_newsletter_delete_subscriber(subscriber_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    subscriber = NewsletterSubscriber.query.get_or_404(subscriber_id)
+    email = subscriber.email
+    NewsletterDelivery.query.filter_by(subscriber_id=subscriber.id).delete()
+    db.session.delete(subscriber)
+    db.session.commit()
+    flash(f"{email} supprimé(e) définitivement.", "success")
+    return redirect(url_for("admin_newsletter_subscribers"))
+
+
+@app.route("/admin/newsletter/subscribers/export.csv")
+@login_required
+def admin_newsletter_export_subscribers():
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    si = StringIO()
+    writer = csv.writer(si)
+    writer.writerow(["email", "status", "source", "subscribed_at", "unsubscribed_at", "created_at"])
+    for s in NewsletterSubscriber.query.order_by(NewsletterSubscriber.id).all():
+        writer.writerow([s.email, s.status, s.source, s.subscribed_at, s.unsubscribed_at, s.created_at])
+    output = si.getvalue()
+    return Response(output, mimetype="text/csv", headers={"Content-Disposition": "attachment;filename=newsletter_subscribers.csv"})
+
+
+# ----------------- Newsletter: admin campaign composer -----------------
+@app.route("/admin/newsletter/campaigns")
+@login_required
+def admin_newsletter_campaigns():
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    campaigns = Newsletter.query.order_by(Newsletter.created_at.desc()).all()
+    return render_template("admin_newsletter_campaigns.html", campaigns=campaigns)
+
+
+@app.route("/admin/newsletter/campaigns/new", methods=["GET", "POST"])
+@login_required
+def admin_newsletter_new_campaign():
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    if request.method == "POST":
+        subject = request.form.get("subject", "").strip()
+        content = request.form.get("content", "").strip()
+        if not subject or not content:
+            flash("Le sujet et le contenu sont requis.", "error")
+            return render_template("admin_newsletter_compose.html", campaign=None, subject=subject, content=content)
+
+        campaign = Newsletter(subject=subject, content=content, status="draft", created_by=current_user.id)
+        db.session.add(campaign)
+        db.session.commit()
+        flash("Brouillon enregistré.", "success")
+        return redirect(url_for("admin_newsletter_edit_campaign", campaign_id=campaign.id))
+
+    return render_template("admin_newsletter_compose.html", campaign=None, subject="", content="")
+
+
+@app.route("/admin/newsletter/campaigns/<int:campaign_id>/edit", methods=["GET", "POST"])
+@login_required
+def admin_newsletter_edit_campaign(campaign_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    campaign = Newsletter.query.get_or_404(campaign_id)
+
+    if request.method == "POST":
+        if campaign.status not in {"draft", "scheduled"}:
+            flash("Cette newsletter a déjà été envoyée et ne peut plus être modifiée.", "error")
+            return redirect(url_for("admin_newsletter_campaigns"))
+
+        subject = request.form.get("subject", "").strip()
+        content = request.form.get("content", "").strip()
+        if not subject or not content:
+            flash("Le sujet et le contenu sont requis.", "error")
+            return render_template("admin_newsletter_compose.html", campaign=campaign, subject=subject, content=content)
+
+        campaign.subject = subject
+        campaign.content = content
+        db.session.commit()
+        flash("Brouillon mis à jour.", "success")
+        return redirect(url_for("admin_newsletter_edit_campaign", campaign_id=campaign.id))
+
+    return render_template("admin_newsletter_compose.html", campaign=campaign, subject=campaign.subject, content=campaign.content)
+
+
+@app.route("/admin/newsletter/campaigns/<int:campaign_id>/preview")
+@login_required
+def admin_newsletter_preview_campaign(campaign_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    campaign = Newsletter.query.get_or_404(campaign_id)
+    sample_unsubscribe_url = url_for("newsletter_unsubscribe", token="apercu", _external=True)
+    rendered_html = build_newsletter_html(campaign.subject, campaign.content, sample_unsubscribe_url)
+    return render_template("admin_newsletter_preview.html", campaign=campaign, rendered_html=rendered_html)
+
+
+@app.route("/admin/newsletter/campaigns/<int:campaign_id>/test-send", methods=["POST"])
+@login_required
+def admin_newsletter_test_send(campaign_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    campaign = Newsletter.query.get_or_404(campaign_id)
+    test_email = request.form.get("test_email", "").strip() or current_user.email
+
+    sample_unsubscribe_url = url_for("newsletter_unsubscribe", token="apercu", _external=True)
+    html_body = build_newsletter_html(campaign.subject, campaign.content, sample_unsubscribe_url)
+    text_body = build_newsletter_text(campaign.content, sample_unsubscribe_url)
+    ok, error = send_email_multipart(test_email, f"[TEST] {campaign.subject}", text_body, html_body)
+
+    if ok:
+        flash(f"E-mail de test envoyé à {test_email}.", "success")
+    else:
+        flash(f"Échec de l'envoi de test : {error}", "error")
+    return redirect(url_for("admin_newsletter_edit_campaign", campaign_id=campaign.id))
+
+
+@app.route("/admin/newsletter/campaigns/<int:campaign_id>/schedule", methods=["POST"])
+@login_required
+def admin_newsletter_schedule_campaign(campaign_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    campaign = Newsletter.query.get_or_404(campaign_id)
+    if campaign.status not in {"draft", "scheduled"}:
+        flash("Cette newsletter a déjà été envoyée.", "error")
+        return redirect(url_for("admin_newsletter_campaigns"))
+
+    date_str = request.form.get("date", "").strip()
+    time_str = request.form.get("time", "").strip()
+    tz_name = request.form.get("timezone", "UTC").strip() or "UTC"
+
+    if not date_str or not time_str:
+        flash("Merci de renseigner une date et une heure.", "error")
+        return redirect(url_for("admin_newsletter_edit_campaign", campaign_id=campaign.id))
+
+    try:
+        from zoneinfo import ZoneInfo
+        local_dt = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M")
+        local_dt = local_dt.replace(tzinfo=ZoneInfo(tz_name))
+        scheduled_utc = local_dt.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+    except Exception:
+        flash("Date, heure ou fuseau horaire invalide.", "error")
+        return redirect(url_for("admin_newsletter_edit_campaign", campaign_id=campaign.id))
+
+    campaign.scheduled_at = scheduled_utc
+    campaign.timezone = tz_name
+    campaign.status = "scheduled"
+    campaign.error_message = ""
+    db.session.commit()
+    flash(f"Newsletter programmée pour le {date_str} à {time_str} ({tz_name}).", "success")
+    return redirect(url_for("admin_newsletter_campaigns"))
+
+
+@app.route("/admin/newsletter/campaigns/<int:campaign_id>/send-now", methods=["POST"])
+@login_required
+def admin_newsletter_send_now(campaign_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    campaign = Newsletter.query.get_or_404(campaign_id)
+    if campaign.status not in {"draft", "scheduled"}:
+        flash("Cette newsletter a déjà été envoyée.", "error")
+        return redirect(url_for("admin_newsletter_campaigns"))
+
+    campaign.scheduled_at = datetime.utcnow()
+    campaign.timezone = "UTC"
+    campaign.status = "scheduled"
+    db.session.commit()
+
+    # Process immediately for instant feedback, using the exact same code
+    # path the cron job uses — no separate "send now" logic to keep in sync.
+    process_scheduled_newsletters()
+    db.session.refresh(campaign)
+    if campaign.status == "sent":
+        flash("Newsletter envoyée.", "success")
+    else:
+        flash(f"Échec de l'envoi : {campaign.error_message or 'voir le journal de livraison.'}", "error")
+    return redirect(url_for("admin_newsletter_campaigns"))
+
+
+@app.route("/admin/newsletter/campaigns/<int:campaign_id>/cancel", methods=["POST"])
+@login_required
+def admin_newsletter_cancel_campaign(campaign_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    campaign = Newsletter.query.get_or_404(campaign_id)
+    if campaign.status != "scheduled":
+        flash("Seule une newsletter programmée peut être annulée.", "error")
+        return redirect(url_for("admin_newsletter_campaigns"))
+
+    campaign.status = "draft"
+    campaign.scheduled_at = None
+    db.session.commit()
+    flash("Programmation annulée — la newsletter repasse en brouillon.", "success")
+    return redirect(url_for("admin_newsletter_campaigns"))
+
+
+@app.route("/admin/newsletter/campaigns/<int:campaign_id>/delete", methods=["POST"])
+@login_required
+def admin_newsletter_delete_campaign(campaign_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    campaign = Newsletter.query.get_or_404(campaign_id)
+    if campaign.status in {"sending"}:
+        flash("Impossible de supprimer une newsletter en cours d'envoi.", "error")
+        return redirect(url_for("admin_newsletter_campaigns"))
+
+    db.session.delete(campaign)
+    db.session.commit()
+    flash("Newsletter supprimée.", "success")
+    return redirect(url_for("admin_newsletter_campaigns"))
+
+
+@app.route("/admin/newsletter/campaigns/<int:campaign_id>/deliveries")
+@login_required
+def admin_newsletter_deliveries(campaign_id):
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    campaign = Newsletter.query.get_or_404(campaign_id)
+    deliveries = (
+        NewsletterDelivery.query.filter_by(newsletter_id=campaign.id)
+        .order_by(NewsletterDelivery.created_at.desc())
+        .all()
+    )
+    return render_template("admin_newsletter_deliveries.html", campaign=campaign, deliveries=deliveries)
+
+
+# ----------------- Cron jobs -----------------
+CRON_JOBS_REGISTRY = [
+    {
+        "name": "newsletters",
+        "label": "Traiter les newsletters programmées",
+        "description": "Envoie les newsletters dont l'heure programmée est arrivée aux abonnés actifs.",
+        "schedule": "*/5 * * * *",
+        "endpoint": "/cron/newsletters",
+    },
+]
+
+
+@app.route("/admin/cron-jobs")
+@login_required
+def admin_cron_jobs():
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    runs_by_job = {}
+    for job in CRON_JOBS_REGISTRY:
+        runs_by_job[job["name"]] = (
+            CronJobRun.query.filter_by(job_name=job["name"])
+            .order_by(CronJobRun.started_at.desc())
+            .limit(10)
+            .all()
+        )
+
+    return render_template("admin_cron_jobs.html", jobs=CRON_JOBS_REGISTRY, runs_by_job=runs_by_job)
+
+
+@app.route("/admin/cron-jobs/newsletters/run", methods=["POST"])
+@login_required
+def admin_cron_jobs_run_newsletters():
+    guard = require_platform_admin()
+    if guard:
+        return guard
+
+    summary = process_scheduled_newsletters()
+    flash(
+        f"Exécution terminée : {summary['processed_newsletters']} newsletter(s) traitée(s), "
+        f"{summary['emails_sent']} envoi(s) réussi(s), {summary['emails_failed']} échec(s).",
+        "success",
+    )
+    return redirect(url_for("admin_cron_jobs"))
+
+
+@app.route("/cron/newsletters")
+def cron_newsletters():
+    """Invoked by Vercel Cron (see vercel.json) on a schedule. Vercel sends
+    `Authorization: Bearer <CRON_SECRET>` automatically when the CRON_SECRET
+    env var is configured — this must match, or the request is refused."""
+    secret = os.getenv("CRON_SECRET", "")
+    auth_header = request.headers.get("Authorization", "")
+    if not secret or auth_header != f"Bearer {secret}":
+        return jsonify({"error": "unauthorized"}), 401
+
+    summary = process_scheduled_newsletters()
+    return jsonify(summary), 200
 
 
 @app.route('/team')

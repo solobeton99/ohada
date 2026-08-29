@@ -1,0 +1,110 @@
+{% extends 'base.html' %}
+{% block title %}Abonnés newsletter{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Administration</span>
+    <h2 class="page-title mb-0">Newsletter — Abonnés</h2>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('admin_newsletter_campaigns') }}" class="btn btn-outline-secondary">Campagnes</a>
+    <a href="{{ url_for('admin_newsletter_export_subscribers') }}" class="btn btn-outline-secondary">Exporter CSV</a>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-md-6">
+    <div class="stat-card stat-card-blue">
+      <div class="stat-label">Abonnés actifs</div>
+      <div class="stat-value">{{ total_subscribed }}</div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="stat-card stat-card-green">
+      <div class="stat-label">Désabonnés</div>
+      <div class="stat-value">{{ total_unsubscribed }}</div>
+    </div>
+  </div>
+</div>
+
+<div class="section-card mb-4">
+  <div class="section-header d-flex justify-content-between align-items-center">
+    <h4>Ajouter un abonné</h4>
+  </div>
+  <form method="post" action="{{ url_for('admin_newsletter_add_subscriber') }}" class="row g-3 align-items-end mt-1">
+    <div class="col-md-6">
+      <label class="form-label">Adresse e-mail</label>
+      <input type="email" class="form-control" name="email" required placeholder="nom@entreprise.com">
+    </div>
+    <div class="col-md-3">
+      <button class="btn btn-primary" type="submit">Ajouter</button>
+    </div>
+  </form>
+</div>
+
+<div class="section-card mb-4">
+  <form method="get" class="row g-2 align-items-center">
+    <div class="col-md-6">
+      <input type="search" class="form-control" name="q" placeholder="Rechercher par e-mail" value="{{ q or '' }}">
+    </div>
+    <div class="col-md-3">
+      <select class="form-select" name="status">
+        <option value="" {% if not status %}selected{% endif %}>Tous les statuts</option>
+        <option value="subscribed" {% if status == 'subscribed' %}selected{% endif %}>Abonné</option>
+        <option value="unsubscribed" {% if status == 'unsubscribed' %}selected{% endif %}>Désabonné</option>
+      </select>
+    </div>
+    <div class="col-auto">
+      <button class="btn btn-outline-primary">Filtrer</button>
+    </div>
+  </form>
+</div>
+
+<div class="section-card">
+  <div class="section-header d-flex justify-content-between align-items-center">
+    <h4>Liste des abonnés</h4>
+    <span class="muted-pill">{{ subscribers|length }} résultat(s)</span>
+  </div>
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead>
+        <tr>
+          <th>Email</th>
+          <th>Statut</th>
+          <th>Source</th>
+          <th>Compte lié</th>
+          <th>Depuis</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in subscribers %}
+          <tr>
+            <td>{{ s.email }}</td>
+            <td><span class="status-badge {{ 'status-paid' if s.status == 'subscribed' else 'status-overdue' }}">{{ 'Abonné' if s.status == 'subscribed' else 'Désabonné' }}</span></td>
+            <td>{{ s.source }}</td>
+            <td>{{ s.user.name if s.user else '—' }}</td>
+            <td>{{ s.subscribed_at.date() if s.subscribed_at else '-' }}</td>
+            <td class="d-flex gap-2">
+              {% if s.status == 'subscribed' %}
+                <form method="post" action="{{ url_for('admin_newsletter_unsubscribe_subscriber', subscriber_id=s.id) }}">
+                  <button class="btn btn-sm btn-outline-danger">Désabonner</button>
+                </form>
+              {% else %}
+                <form method="post" action="{{ url_for('admin_newsletter_resubscribe_subscriber', subscriber_id=s.id) }}">
+                  <button class="btn btn-sm btn-outline-success">Réabonner</button>
+                </form>
+              {% endif %}
+              <form method="post" action="{{ url_for('admin_newsletter_delete_subscriber', subscriber_id=s.id) }}" onsubmit="return confirm('Supprimer définitivement cet abonné ?');">
+                <button class="btn btn-sm btn-outline-secondary">Supprimer</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="text-muted text-center py-4">Aucun abonné</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

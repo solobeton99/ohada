@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Aperçu — {{ campaign.subject }}{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Aperçu</span>
+    <h2 class="page-title mb-0">{{ campaign.subject }}</h2>
+  </div>
+  <a href="{{ url_for('admin_newsletter_campaigns') }}" class="btn btn-outline-secondary">Retour aux campagnes</a>
+</div>
+
+<div class="section-card p-0 overflow-hidden">
+  <iframe title="Aperçu de la newsletter" srcdoc="{{ rendered_html|e }}" style="width:100%;height:80vh;border:0;"></iframe>
+</div>
+{% endblock %}

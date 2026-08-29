@@ -286,4 +286,21 @@
     </div>
   </div>
 </section>
+
+<section class="mt-5" id="newsletter">
+  <div class="section-card text-center">
+    <span class="eyebrow">Restez informé</span>
+    <h3 class="mt-2">Recevez nos actualités OHADA/SYSCOHADA par e-mail</h3>
+    <p class="text-muted mb-4">Une newsletter occasionnelle sur les évolutions réglementaires et les nouveautés du produit. Désinscription en un clic à tout moment.</p>
+    <form method="post" action="{{ url_for('newsletter_subscribe') }}" class="row g-2 justify-content-center">
+      <input type="hidden" name="next" value="{{ url_for('index') }}">
+      <div class="col-sm-6 col-md-5">
+        <input type="email" class="form-control form-control-lg" name="email" placeholder="vous@entreprise.com" required aria-label="Adresse e-mail">
+      </div>
+      <div class="col-sm-auto">
+        <button type="submit" class="btn btn-primary btn-lg w-100">S’abonner</button>
+      </div>
+    </form>
+  </div>
+</section>
 {% endblock %}

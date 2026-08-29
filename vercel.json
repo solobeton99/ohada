@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/cron/newsletters",
+      "schedule": "*/5 * * * *"
+    }
+  ]
+}

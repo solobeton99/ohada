@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block title %}Tâches planifiées{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Administration</span>
+    <h2 class="page-title mb-0">Tâches planifiées (Cron)</h2>
+  </div>
+</div>
+
+{% for job in jobs %}
+<div class="section-card mb-4">
+  <div class="section-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <h4 class="mb-1">{{ job.label }}</h4>
+      <p class="text-muted mb-0">{{ job.description }}</p>
+    </div>
+    {% if job.name == 'newsletters' %}
+      <form method="post" action="{{ url_for('admin_cron_jobs_run_newsletters') }}">
+        <button class="btn btn-outline-primary">Exécuter maintenant</button>
+      </form>
+    {% endif %}
+  </div>
+  <div class="row g-3 mt-2">
+    <div class="col-md-4"><span class="muted-pill">Planification : {{ job.schedule }}</span></div>
+    <div class="col-md-8"><span class="muted-pill">Point de terminaison : {{ job.endpoint }}</span></div>
+  </div>
+
+  <div class="table-wrap mt-3">
+    <table class="table modern-table">
+      <thead>
+        <tr>
+          <th>Statut</th>
+          <th>Détail</th>
+          <th>Démarré</th>
+          <th>Terminé</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for run in runs_by_job.get(job.name, []) %}
+          <tr>
+            <td><span class="status-badge {{ 'status-paid' if run.status == 'success' else 'status-draft' }}">{{ 'Succès' if run.status == 'success' else 'Échec' }}</span></td>
+            <td>{{ run.detail }}</td>
+            <td>{{ run.started_at.strftime('%Y-%m-%d %H:%M:%S') ~ ' UTC' if run.started_at else '-' }}</td>
+            <td>{{ run.finished_at.strftime('%Y-%m-%d %H:%M:%S') ~ ' UTC' if run.finished_at else '-' }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="text-muted text-center py-4">Aucune exécution pour le moment</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

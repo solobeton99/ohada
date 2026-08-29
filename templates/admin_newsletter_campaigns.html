@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% block title %}Campagnes newsletter{% endblock %}
+{% block content %}
+<div class="page-header d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <span class="eyebrow">Administration</span>
+    <h2 class="page-title mb-0">Newsletter — Campagnes</h2>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('admin_newsletter_subscribers') }}" class="btn btn-outline-secondary">Abonnés</a>
+    <a href="{{ url_for('admin_newsletter_new_campaign') }}" class="btn btn-primary">+ Nouvelle newsletter</a>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="table-wrap">
+    <table class="table modern-table">
+      <thead>
+        <tr>
+          <th>Sujet</th>
+          <th>Statut</th>
+          <th>Programmée pour</th>
+          <th>Envoyée le</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in campaigns %}
+          <tr>
+            <td>{{ c.subject }}</td>
+            <td>
+              <span class="status-badge {{ 'status-paid' if c.status == 'sent' else ('status-draft' if c.status == 'draft' else '') }}">
+                {{ {'draft': 'Brouillon', 'scheduled': 'Programmée', 'sending': 'Envoi en cours', 'sent': 'Envoyée', 'failed': 'Échec'}.get(c.status, c.status) }}
+              </span>
+              {% if c.error_message %}<div class="text-muted small mt-1">{{ c.error_message }}</div>{% endif %}
+            </td>
+            <td>{{ c.scheduled_at.strftime('%Y-%m-%d %H:%M') ~ ' UTC' if c.scheduled_at else '—' }}</td>
+            <td>{{ c.sent_at.strftime('%Y-%m-%d %H:%M') ~ ' UTC' if c.sent_at else '—' }}</td>
+            <td>
+              <div class="d-flex flex-wrap gap-2">
+                {% if c.status in ['draft', 'scheduled'] %}
+                  <a href="{{ url_for('admin_newsletter_edit_campaign', campaign_id=c.id) }}" class="btn btn-sm btn-outline-primary">Modifier</a>
+                {% endif %}
+                <a href="{{ url_for('admin_newsletter_preview_campaign', campaign_id=c.id) }}" class="btn btn-sm btn-outline-secondary">Aperçu</a>
+                {% if c.status == 'scheduled' %}
+                  <form method="post" action="{{ url_for('admin_newsletter_cancel_campaign', campaign_id=c.id) }}">
+                    <button class="btn btn-sm btn-outline-warning">Annuler</button>
+                  </form>
+                {% endif %}
+                {% if c.status in ['sent', 'sending', 'failed'] %}
+                  <a href="{{ url_for('admin_newsletter_deliveries', campaign_id=c.id) }}" class="btn btn-sm btn-outline-secondary">Journal d'envoi</a>
+                {% endif %}
+                {% if c.status == 'draft' %}
+                  <form method="post" action="{{ url_for('admin_newsletter_delete_campaign', campaign_id=c.id) }}" onsubmit="return confirm('Supprimer ce brouillon ?');">
+                    <button class="btn btn-sm btn-outline-secondary">Supprimer</button>
+                  </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="text-muted text-center py-4">Aucune newsletter pour le moment</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
