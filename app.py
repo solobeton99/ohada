@@ -763,7 +763,22 @@ def create_app() -> Flask:
     # server (or a NAT/firewall in between) silently closed while the
     # container was idle causes the next request to fail with "MySQL server
     # has gone away" instead of transparently reconnecting.
-    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
+    #
+    # pool_size/max_overflow are deliberately tiny: the shared MySQL account
+    # has a max_user_connections cap, and each concurrently-warm Lambda
+    # container gets its own pool. SQLAlchemy's default (5 + 10 overflow =
+    # 15 connections *per container*) blew straight through that cap the
+    # moment more than a couple of containers were warm at once, taking the
+    # whole site down with "already has more than 'max_user_connections'
+    # active connections" on every route. One request is handled at a time
+    # per container in this sync Flask app, so 1 (+1 burst) is enough.
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+        "pool_pre_ping": True,
+        "pool_recycle": 280,
+        "pool_size": 1,
+        "max_overflow": 1,
+        "pool_timeout": 10,
+    }
 
     db.init_app(app)
     login_manager.init_app(app)
