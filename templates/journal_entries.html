@@ -6,7 +6,10 @@
     <span class="eyebrow">Comptabilité</span>
     <h2 class="page-title mb-0">Écritures comptables</h2>
   </div>
-  <div class="company-pill">{{ company.name }}</div>
+  <div class="d-flex align-items-center gap-2">
+    <div class="company-pill">{{ company.name }}</div>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('export_journal_entries') }}">Exporter CSV</a>
+  </div>
 </div>
 <div class="section-card mb-4">
     <form method="post" id="journalEntryForm">

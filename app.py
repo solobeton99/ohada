@@ -2087,6 +2087,52 @@ def export_invoices():
     return Response(output, mimetype='text/csv', headers={"Content-Disposition": f"attachment;filename=invoices_{company.id}.csv"})
 
 
+@app.route('/export/journal-entries.csv')
+@login_required
+def export_journal_entries():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return Response('No company', status=404)
+    si = StringIO()
+    writer = csv.writer(si)
+    writer.writerow(['reference', 'journal', 'entry_date', 'status', 'account_code', 'account_name', 'debit', 'credit', 'narration'])
+    lines = (
+        db.session.query(JournalEntry, Journal.name.label('journal_name'), JournalEntryLine, Account)
+        .join(Journal, JournalEntry.journal_id == Journal.id)
+        .join(JournalEntryLine, JournalEntryLine.entry_id == JournalEntry.id)
+        .join(Account, JournalEntryLine.account_id == Account.id)
+        .filter(JournalEntry.company_id == company.id)
+        .order_by(JournalEntry.entry_date, JournalEntry.id)
+        .all()
+    )
+    for entry, journal_name, line, account in lines:
+        writer.writerow([entry.reference, journal_name, entry.entry_date, entry.status, account.account_code, account.account_name, line.debit, line.credit, line.narration])
+    output = si.getvalue()
+    return Response(output, mimetype='text/csv', headers={"Content-Disposition": f"attachment;filename=journal_entries_{company.id}.csv"})
+
+
+@app.route('/export/bank-transactions.csv')
+@login_required
+def export_bank_transactions():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return Response('No company', status=404)
+    si = StringIO()
+    writer = csv.writer(si)
+    writer.writerow(['bank_account', 'transaction_date', 'reference', 'description', 'amount', 'type', 'counterparty', 'reconciled'])
+    rows = (
+        db.session.query(BankTransaction, BankAccount.name.label('account_name'))
+        .join(BankAccount, BankTransaction.bank_account_id == BankAccount.id)
+        .filter(BankTransaction.company_id == company.id)
+        .order_by(BankTransaction.transaction_date, BankTransaction.id)
+        .all()
+    )
+    for txn, account_name in rows:
+        writer.writerow([account_name, txn.transaction_date, txn.reference, txn.description, txn.amount, txn.transaction_type, txn.counterparty, txn.is_reconciled])
+    output = si.getvalue()
+    return Response(output, mimetype='text/csv', headers={"Content-Disposition": f"attachment;filename=bank_transactions_{company.id}.csv"})
+
+
 # ----------------- PDF invoice generation (reportlab) -----------------
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
@@ -2157,6 +2203,67 @@ def invoice_pdf(invoice_id):
     response = make_response(pdf)
     response.headers.set('Content-Type', 'application/pdf')
     response.headers.set('Content-Disposition', f'attachment; filename=invoice_{invoice.invoice_number}.pdf')
+    return response
+
+
+@app.route('/financial-statements/pdf')
+@login_required
+def financial_statements_pdf():
+    company = current_user.company or Company.query.first()
+    if not company:
+        return Response('No company', status=404)
+
+    statements = get_financial_statement_data(company.id)
+
+    from io import BytesIO
+    buffer = BytesIO()
+    c = canvas.Canvas(buffer, pagesize=A4)
+    width, height = A4
+    left = 20 * mm
+    right = width - 20 * mm
+
+    def draw_section(title, rows, y):
+        c.setFont('Helvetica-Bold', 12)
+        c.drawString(left, y, title)
+        y -= 7 * mm
+        c.setFont('Helvetica', 10)
+        for row in rows:
+            c.drawString(left + 3 * mm, y, row['label'])
+            c.drawRightString(right, y, f"{row['value']:,.0f} {company.currency}".replace(',', ' '))
+            y -= 6 * mm
+        return y - 4 * mm
+
+    c.setFont('Helvetica-Bold', 16)
+    c.drawString(left, height - 20 * mm, f"États financiers OHADA — {company.name}")
+    c.setFont('Helvetica', 9)
+    c.drawString(left, height - 26 * mm, f"Généré le {datetime.utcnow().strftime('%d/%m/%Y')} · Devise : {company.currency}")
+
+    y = height - 38 * mm
+    y = draw_section('Bilan — Actifs', statements['balance_sheet']['assets'], y)
+    y = draw_section('Bilan — Passifs', statements['balance_sheet']['liabilities'], y)
+    y = draw_section('Bilan — Capitaux propres', statements['balance_sheet']['equity'], y)
+
+    if y < 60 * mm:
+        c.showPage()
+        y = height - 20 * mm
+
+    y = draw_section('Compte de résultat — Produits', statements['pl']['income'], y)
+    y = draw_section('Compte de résultat — Charges', statements['pl']['expenses'], y)
+    c.setFont('Helvetica-Bold', 11)
+    c.drawString(left, y, 'Résultat net')
+    c.drawRightString(right, y, f"{statements['pl']['net_result']:,.0f} {company.currency}".replace(',', ' '))
+    y -= 10 * mm
+
+    y = draw_section('Flux de trésorerie', statements['cash_flow'], y)
+
+    c.showPage()
+    c.save()
+    pdf = buffer.getvalue()
+    buffer.close()
+
+    response = make_response(pdf)
+    response.headers.set('Content-Type', 'application/pdf')
+    response.headers.set('Content-Disposition', f'attachment; filename=etats_financiers_{company.id}.pdf')
     return response
 
 

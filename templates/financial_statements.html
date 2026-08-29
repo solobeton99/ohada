@@ -6,7 +6,10 @@
     <span class="eyebrow">Finance</span>
     <h2 class="page-title mb-0">États financiers OHADA</h2>
   </div>
-  <div class="company-pill">{{ company.name }}</div>
+  <div class="d-flex align-items-center gap-2">
+    <div class="company-pill">{{ company.name }}</div>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('financial_statements_pdf') }}">Exporter en PDF</a>
+  </div>
 </div>
 
 <div class="row g-4 mb-4">

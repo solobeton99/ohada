@@ -6,7 +6,10 @@
     <span class="eyebrow">Achats</span>
     <h2 class="page-title mb-0">Fournisseurs</h2>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('add_supplier') }}">+ Ajouter un fournisseur</a>
+  <div class="d-flex gap-2">
+    <a class="btn btn-outline-secondary" href="{{ url_for('export_suppliers') }}">Exporter CSV</a>
+    <a class="btn btn-primary" href="{{ url_for('add_supplier') }}">+ Ajouter un fournisseur</a>
+  </div>
 </div>
 
 <div class="section-card mb-3">
