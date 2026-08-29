@@ -95,6 +95,134 @@ DEFAULT_JOURNALS = [
     ("GEN", "Journal général", "Ajustements et affectations générales"),
 ]
 
+# Per-page help content for the floating "?" button on authenticated pages,
+# keyed by Flask endpoint name. Pages not listed here simply don't get the
+# button, rather than showing an unhelpful generic message.
+PAGE_HELP_CONTENT = {
+    "dashboard": {
+        "title": "Comment utiliser le tableau de bord",
+        "intro": "Cette page donne une vue d’ensemble de la santé financière de votre société active, mise à jour à chaque écriture comptable.",
+        "points": [
+            ("Plan d’abonnement", "votre plan actif, le nombre de sociétés utilisées sur votre quota, et les modules inclus."),
+            ("Revenus / Dépenses / Marge nette", "totaux calculés à partir de vos écritures validées (comptes de classe 6 et 7)."),
+            ("Factures", "nombre total de factures et combien sont déjà payées."),
+            ("Écritures comptables récentes", "les 5 dernières écritures validées ; cliquez sur « Tout afficher » pour la liste complète."),
+            ("Actions rapides", "raccourcis vers vos clients, fournisseurs, solde bancaire, factures brouillon et plan comptable."),
+            ("Graphiques", "tendance revenus/dépenses sur 12 mois et répartition des factures par statut — téléchargeables en PNG."),
+            ("Sélecteur de société", "en haut de la page, changez de société active si vous en gérez plusieurs (plan Standard ou Premium)."),
+        ],
+    },
+    "accounts": {
+        "title": "Comment utiliser le plan comptable",
+        "intro": "La liste des comptes SYSCOHADA de votre société, utilisés pour classer chaque écriture.",
+        "points": [
+            ("Colonnes", "code et nom du compte, sa classe OHADA (actif, passif, charge, produit, capitaux propres) et son sens normal (débit ou crédit)."),
+            ("Ajouter un compte", "créez un compte supplémentaire si le plan par défaut ne couvre pas un besoin spécifique à votre activité."),
+            ("Ces comptes", "sont ceux que vous retrouvez dans le sélecteur de compte lors de la saisie d’une écriture."),
+        ],
+    },
+    "journal_entries": {
+        "title": "Comment saisir une écriture comptable",
+        "intro": "Chaque écriture doit être équilibrée : le total des débits doit égaler le total des crédits avant de pouvoir la valider.",
+        "points": [
+            ("Journal", "choisissez le journal correspondant (ventes, achats, caisse, banque ou général)."),
+            ("Lignes", "ajoutez au moins deux lignes avec un compte, un montant en débit ou en crédit, et une note optionnelle."),
+            ("Totaux", "vérifiez que « Débit » et « Crédit » affichent le même montant avant de cliquer sur « Valider l’écriture »."),
+            ("Écritures publiées", "la liste en bas de page montre toutes les écritures déjà enregistrées pour cette société."),
+            ("Exporter CSV", "téléchargez l’intégralité de vos écritures pour les rouvrir dans un tableur."),
+        ],
+    },
+    "reports": {
+        "title": "Comment lire les rapports financiers",
+        "intro": "Une synthèse de la santé financière de votre société à l’instant présent.",
+        "points": [
+            ("Indicateurs de santé financière", "trésorerie, TVA à payer, capital de travail, marge nette et totaux revenus/dépenses."),
+            ("État synthétique", "le solde actuel de chaque compte principal."),
+            ("Balance de vérification", "la liste complète de tous vos comptes avec leur classe, leur type et leur solde — utile pour un contrôle avant clôture."),
+            ("Exporter CSV", "téléchargez les indicateurs clés pour les partager ou les archiver."),
+        ],
+    },
+    "financial_statements": {
+        "title": "Comment lire les états financiers OHADA",
+        "intro": "Le bilan, le compte de résultat, le tableau de flux de trésorerie et le TAFIRE de votre société, générés directement depuis vos écritures.",
+        "points": [
+            ("Bilan", "actifs à gauche, passifs et capitaux propres à droite — les deux totaux doivent s’équilibrer."),
+            ("Compte de résultat", "produits moins charges, pour obtenir votre résultat net de la période."),
+            ("Flux de trésorerie", "votre trésorerie disponible et les flux nets générés par l’activité."),
+            ("TAFIRE", "réconcilie les ressources et emplois durables avec la variation de trésorerie observée."),
+            ("Checklist de clôture mensuelle", "vérifiez que chaque étape est bien « OK » avant de considérer le mois clôturé."),
+            ("Exporter en PDF", "générez un document imprimable de l’ensemble des états financiers."),
+        ],
+    },
+    "banking": {
+        "title": "Comment utiliser la trésorerie et les banques",
+        "intro": "Le suivi de vos comptes bancaires et de leurs mouvements.",
+        "points": [
+            ("Comptes bancaires", "la liste de vos comptes actifs, avec leur solde et leur statut de rapprochement."),
+            ("Ajouter un compte bancaire", "enregistrez un nouveau compte avec son solde d’ouverture."),
+            ("Mouvements de trésorerie récents", "les 20 derniers mouvements, débit ou crédit, avec leur contrepartie."),
+            ("Exporter CSV", "téléchargez l’historique complet des mouvements pour rapprochement externe."),
+        ],
+    },
+    "invoices": {
+        "title": "Comment gérer vos factures",
+        "intro": "Créez et suivez vos factures clients, de l’émission au paiement.",
+        "points": [
+            ("Créer une facture", "sélectionnez le client, indiquez le numéro, les dates et le montant total."),
+            ("Filtrer", "recherchez par numéro ou client, ou filtrez par statut et période."),
+            ("Statut", "brouillon, en attente, payée ou en retard — mis à jour au fil de vos écritures de règlement."),
+            ("PDF", "téléchargez chaque facture individuellement au format PDF pour l’envoyer à votre client."),
+            ("Exporter CSV", "téléchargez la liste complète des factures pour votre comptabilité."),
+        ],
+    },
+    "customers": {
+        "title": "Comment gérer vos clients",
+        "intro": "Votre annuaire clients, utilisé pour la facturation et le suivi des créances.",
+        "points": [
+            ("Ajouter un client", "enregistrez un nouveau client avec ses coordonnées."),
+            ("Rechercher", "filtrez par nom, email ou téléphone."),
+            ("Exporter CSV", "téléchargez l’annuaire complet pour l’utiliser ailleurs."),
+        ],
+    },
+    "suppliers": {
+        "title": "Comment gérer vos fournisseurs",
+        "intro": "Votre annuaire fournisseurs, utilisé pour vos achats et charges.",
+        "points": [
+            ("Ajouter un fournisseur", "enregistrez un nouveau fournisseur avec son contact et ses coordonnées."),
+            ("Rechercher", "filtrez par nom, contact ou email."),
+            ("Exporter CSV", "téléchargez l’annuaire complet pour l’utiliser ailleurs."),
+        ],
+    },
+    "analytics_dashboard": {
+        "title": "Comment utiliser Analyses & IA",
+        "intro": "Des indicateurs calculés directement depuis vos écritures, sans import nécessaire.",
+        "points": [
+            ("Analyse comptable", "revenus, dépenses, résultat net et autonomie de trésorerie (combien de mois votre trésorerie couvre vos dépenses moyennes)."),
+            ("Revenus vs dépenses", "la tendance sur 12 mois, identique à celle du tableau de bord."),
+            ("Clients avec créances en attente", "vos plus gros montants encore dus, pour prioriser vos relances."),
+            ("Importer un dataset", "analysez un fichier CSV, Excel, JSON ou PDF externe à votre comptabilité pour en extraire des indicateurs."),
+        ],
+    },
+    "team": {
+        "title": "Comment gérer votre équipe",
+        "intro": "Invitez des collègues à rejoindre votre société et gérez leurs droits d’accès.",
+        "points": [
+            ("Membres de la société", "la liste des personnes ayant accès, avec leur rôle."),
+            ("Inviter un collègue", "envoyez une invitation par email avec un rôle (membre, lecture seule ou administrateur)."),
+            ("Approuver / Retirer", "validez une demande d’accès en attente ou retirez un membre existant."),
+            ("Changer le rôle", "ajustez les droits d’un membre à tout moment."),
+        ],
+    },
+    "companies": {
+        "title": "Comment gérer vos sociétés",
+        "intro": "Si votre plan le permet, vous pouvez gérer plusieurs sociétés depuis un seul compte.",
+        "points": [
+            ("Basculer", "cliquez sur une société pour la rendre active — toutes les pages afficheront alors ses données."),
+            ("Ajouter une société", "créez une nouvelle société si votre plan dispose de quota disponible."),
+        ],
+    },
+}
+
 # Maps legacy (pre-SYSCOHADA) demo account codes to their SYSCOHADA replacement
 # code, so existing companies seeded by an older version of the app can be
 # migrated in place without breaking journal entry foreign keys.
@@ -3412,6 +3540,11 @@ def inject_whatsapp():
     raw_number = get_setting("whatsapp_number", "")
     digits_only = "".join(ch for ch in raw_number if ch.isdigit())
     return {"whatsapp_number": digits_only, "whatsapp_display": raw_number}
+
+
+@app.context_processor
+def inject_page_help():
+    return {"page_help": PAGE_HELP_CONTENT.get(request.endpoint)}
 
 
 if __name__ == "__main__":
