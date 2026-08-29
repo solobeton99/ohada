@@ -1589,6 +1589,11 @@ def enterprise():
     return render_template("enterprise.html")
 
 
+@app.route("/demo")
+def demo():
+    return render_template("demo.html")
+
+
 @app.route("/compare")
 def compare():
     return render_template("compare.html")

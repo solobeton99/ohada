@@ -1,0 +1,84 @@
+{% extends 'base.html' %}
+{% block title %}Démo{% endblock %}
+{% block content %}
+<section class="hero-shell">
+  <div class="hero-panel">
+    <div class="row align-items-center g-4 py-4">
+      <div class="col-lg-8">
+        <span class="badge badge-hero mb-3">Aperçu produit</span>
+        <h1 class="hero-title">Voici à quoi ressemble OHADA360 une fois vos comptes en place.</h1>
+        <p class="hero-subtitle">Ces captures viennent d’un compte réel, avec six mois d’écritures, factures et mouvements bancaires — pas des maquettes. Créez votre compte pour obtenir le même tableau de bord avec vos propres données.</p>
+        <div class="d-flex flex-wrap gap-3 mt-4">
+          <a class="btn btn-primary btn-lg" href="{{ url_for('register') }}">Créer un compte gratuit</a>
+          <a class="btn btn-outline-primary btn-lg" href="{{ url_for('pricing') }}">Voir les tarifs</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="mt-5">
+  <div class="page-header mb-4">
+    <div>
+      <span class="eyebrow">Tableau de bord</span>
+      <h2 class="page-title mb-0">Une vue d’ensemble financière en un coup d’œil</h2>
+      <p class="text-muted mt-2 mb-0">Revenus, dépenses, marge nette, factures et trésorerie — mis à jour à chaque écriture, sans tableur.</p>
+    </div>
+  </div>
+  <div class="section-card p-0 overflow-hidden">
+    <img src="{{ url_for('static', filename='img/demo/dashboard.webp') }}" alt="Tableau de bord financier OHADA360 avec revenus, dépenses et graphiques" class="img-fluid w-100" loading="lazy">
+  </div>
+</section>
+
+<section class="mt-5">
+  <div class="page-header mb-4">
+    <div>
+      <span class="eyebrow">Facturation</span>
+      <h2 class="page-title mb-0">Suivez chaque facture, du brouillon au paiement</h2>
+      <p class="text-muted mt-2 mb-0">Statuts en temps réel (payée, en attente, en retard), export CSV et PDF par facture.</p>
+    </div>
+  </div>
+  <div class="section-card p-0 overflow-hidden">
+    <img src="{{ url_for('static', filename='img/demo/invoices.webp') }}" alt="Liste des factures OHADA360 avec statuts et export PDF" class="img-fluid w-100" loading="lazy">
+  </div>
+</section>
+
+<section class="mt-5">
+  <div class="page-header mb-4">
+    <div>
+      <span class="eyebrow">Analyses & IA</span>
+      <h2 class="page-title mb-0">Des indicateurs qui pilotent, pas seulement des chiffres</h2>
+      <p class="text-muted mt-2 mb-0">Autonomie de trésorerie, tendance revenus/dépenses et créances clients en attente — calculés directement depuis vos écritures.</p>
+    </div>
+  </div>
+  <div class="section-card p-0 overflow-hidden">
+    <img src="{{ url_for('static', filename='img/demo/analytics.webp') }}" alt="Page Analyses et IA OHADA360 avec indicateurs de trésorerie" class="img-fluid w-100" loading="lazy">
+  </div>
+</section>
+
+<section class="mt-5">
+  <div class="page-header mb-4">
+    <div>
+      <span class="eyebrow">Trésorerie</span>
+      <h2 class="page-title mb-0">Vos comptes bancaires et mouvements, rapprochés</h2>
+      <p class="text-muted mt-2 mb-0">Solde consolidé, historique des mouvements et export comptable en un clic.</p>
+    </div>
+  </div>
+  <div class="section-card p-0 overflow-hidden">
+    <img src="{{ url_for('static', filename='img/demo/banking.webp') }}" alt="Vue d'ensemble bancaire OHADA360 avec mouvements de trésorerie" class="img-fluid w-100" loading="lazy">
+  </div>
+</section>
+
+<section class="cta-section">
+  <div class="cta-box">
+    <div>
+      <span class="eyebrow">Convaincu ?</span>
+      <h3>Créez votre société et retrouvez ce même tableau de bord en moins de deux minutes.</h3>
+    </div>
+    <div class="cta-actions">
+      <a class="btn btn-primary btn-lg" href="{{ url_for('register') }}">Créer un compte</a>
+      <a class="btn btn-outline-light btn-lg" href="{{ url_for('pricing') }}">Voir les tarifs</a>
+    </div>
+  </div>
+</section>
+{% endblock %}
