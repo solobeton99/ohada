@@ -99,6 +99,7 @@
     {% block content %}{% endblock %}
   </div>
 
+  {% if not current_user.is_authenticated %}
   <footer class="footer-enhanced">
     <div class="container">
       <div class="row g-4 align-items-start">
@@ -138,6 +139,7 @@
       </div>
     </div>
   </footer>
+  {% endif %}
 
   {% if whatsapp_number %}
     <a class="whatsapp-float" href="https://wa.me/{{ whatsapp_number }}" target="_blank" rel="noopener" aria-label="Discuter sur WhatsApp">
