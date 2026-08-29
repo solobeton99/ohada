@@ -3259,8 +3259,8 @@ CRON_JOBS_REGISTRY = [
     {
         "name": "newsletters",
         "label": "Traiter les newsletters programmées",
-        "description": "Envoie les newsletters dont l'heure programmée est arrivée aux abonnés actifs.",
-        "schedule": "*/5 * * * *",
+        "description": "Envoie les newsletters dont l'heure programmée est arrivée aux abonnés actifs. Limité à une exécution quotidienne (plan Vercel Hobby) — utilisez « Exécuter maintenant » pour un envoi plus rapide.",
+        "schedule": "0 8 * * * (quotidien, 08:00 UTC)",
         "endpoint": "/cron/newsletters",
     },
 ]

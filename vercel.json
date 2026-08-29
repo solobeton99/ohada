@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/cron/newsletters",
-      "schedule": "*/5 * * * *"
+      "schedule": "0 8 * * *"
     }
   ]
 }
