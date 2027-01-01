@@ -30,10 +30,16 @@ try:
 except Exception:  # pragma: no cover
     pass
 
-try:
-    import pandas as pd
-except Exception:  # pragma: no cover
-    pd = None
+class _LazyPandas:
+    """Pandas pèse une centaine de Mo en mémoire : il n'est chargé que lorsqu'un fichier est réellement analysé,
+    pour ménager l'hébergement partagé."""
+
+    def __getattr__(self, name):
+        import pandas
+        return getattr(pandas, name)
+
+
+pd = _LazyPandas()
 
 try:
     from pypdf import PdfReader
@@ -247,7 +253,7 @@ PAGE_HELP_CONTENT = {
         "title": "Comment fonctionnent les tâches planifiées",
         "intro": "La tâche « Newsletter » recherche les campagnes programmées dont l'heure est arrivée et les envoie automatiquement.",
         "points": [
-            ("Planification", "définie dans vercel.json — la plateforme d'hébergement déclenche l'appel à intervalle régulier."),
+            ("Planification", "la plateforme d'hébergement déclenche l'appel à intervalle régulier."),
             ("Exécuter maintenant", "lance la même logique immédiatement, utile pour tester sans attendre le prochain cycle."),
             ("Historique", "les 10 dernières exécutions, avec leur statut et un résumé des envois."),
         ],
@@ -753,9 +759,13 @@ def get_database_uri() -> str:
 
 def create_app() -> Flask:
     app = Flask(__name__)
-    app.config["ENV"] = os.getenv("FLASK_ENV", "development")
-    app.config["DEBUG"] = os.getenv("FLASK_DEBUG", "1") == "1" or app.config["ENV"] == "development"
-    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key")
+    # Production par défaut : le mode développement (et ses connexions rapides) doit être demandé explicitement.
+    app.config["ENV"] = os.getenv("FLASK_ENV", "production")
+    app.config["DEBUG"] = os.getenv("FLASK_DEBUG", "0") == "1" and app.config["ENV"] != "production"
+    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+    app.config["SESSION_COOKIE_HTTPONLY"] = app.config["REMEMBER_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = app.config["REMEMBER_COOKIE_SAMESITE"] = "Lax"
+    app.config["SESSION_COOKIE_SECURE"] = app.config["REMEMBER_COOKIE_SECURE"] = bool(os.getenv("SITE_URL", "").startswith("https://"))
     app.config["SQLALCHEMY_DATABASE_URI"] = get_database_uri()
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     # Serverless functions reuse warm containers (and their connection pool)
@@ -938,6 +948,19 @@ def set_setting(key: str, value: str) -> None:
     db.session.commit()
 
 
+SENDMAIL = "/usr/sbin/sendmail"
+
+
+def uses_server_mail() -> bool:
+    """Sans identifiants SMTP, les e-mails partent directement par la messagerie du serveur cPanel."""
+    return not (get_setting("smtp_username", "") and get_setting("smtp_password", "")) and os.access(SENDMAIL, os.X_OK)
+
+
+def mail_sender() -> str:
+    address = get_setting("smtp_from_email", "")
+    return address if address and not address.endswith(".local") else "OHADA360 <no-reply@ohada360.com>"
+
+
 def _smtp_send(msg) -> None:
     """Open an SMTP connection per the Admin Settings and send `msg`. STARTTLS
     is attempted whenever the server offers it — not just when credentials are
@@ -947,6 +970,11 @@ def _smtp_send(msg) -> None:
     command first" for any server that mandates it. Port 465 uses implicit
     TLS instead, so it skips the explicit STARTTLS step."""
     import smtplib
+    if uses_server_mail():
+        import subprocess
+        from email.utils import parseaddr
+        subprocess.run([SENDMAIL, "-t", "-i", "-f", parseaddr(msg["From"])[1]], input=msg.as_bytes(), check=True, timeout=20, capture_output=True)
+        return
     smtp_host = get_setting("smtp_host", "")
     smtp_port = int(get_setting("smtp_port", "587") or 587)
     smtp_user = get_setting("smtp_username", "")
@@ -968,8 +996,8 @@ def send_email(to_email: str, subject: str, body: str) -> bool:
     """Send a plain-text email via the SMTP settings configured in Admin
     Settings. Returns False (never raises) if SMTP isn't configured or the
     send fails, so callers can fall back gracefully."""
-    smtp_host = get_setting("smtp_host", "")
-    smtp_from = get_setting("smtp_from_email", "")
+    smtp_host = "server" if uses_server_mail() else get_setting("smtp_host", "")
+    smtp_from = mail_sender()
     if not (smtp_host and smtp_from and to_email):
         return False
     try:
@@ -989,8 +1017,8 @@ def send_email_multipart(to_email: str, subject: str, text_body: str, html_body:
     """Like send_email, but supports an HTML alternative part (for
     newsletters) and returns (success, error_message) instead of swallowing
     the failure reason, so delivery logs can show why a send failed."""
-    smtp_host = get_setting("smtp_host", "")
-    smtp_from = get_setting("smtp_from_email", "")
+    smtp_host = "server" if uses_server_mail() else get_setting("smtp_host", "")
+    smtp_from = mail_sender()
     if not smtp_host:
         return False, "SMTP non configuré (Réglages du SaaS)."
     if not smtp_from:
@@ -1775,6 +1803,11 @@ def _create_upload_record(company_id, uploaded_file, file_type):
     return upload, analysis
 
 
+def _seed_password(default: str) -> str:
+    """Mot de passe connu en local (SQLite) seulement. Sur un vrai serveur, les comptes de départ reçoivent un mot de passe aléatoire."""
+    return default if db.engine.dialect.name == "sqlite" else secrets.token_urlsafe(32)
+
+
 def seed_data(app: Flask) -> None:
     default_plans = [
         {
@@ -1819,13 +1852,7 @@ def seed_data(app: Flask) -> None:
                 is_default=plan_data["is_default"],
             )
             db.session.add(plan)
-        else:
-            plan.display_name = plan_data["display_name"]
-            plan.price_monthly = plan_data["price_monthly"]
-            plan.price_yearly = plan_data["price_yearly"]
-            plan.max_companies = plan_data["max_companies"]
-            plan.modules_json = json.dumps(plan_data["modules"])
-            plan.is_default = plan_data["is_default"]
+        # Une formule existante garde les prix et modules réglés dans l'administration.
 
     default_plan = MembershipPlan.query.filter_by(is_default=True).first() or MembershipPlan.query.filter_by(name="Free").first()
     if default_plan:
@@ -1875,7 +1902,7 @@ def seed_data(app: Flask) -> None:
             membership_plan_id=default_plan.id if default_plan else None,
             is_platform_admin=True,
         )
-        admin.set_password("admin123")
+        admin.set_password(_seed_password("admin123"))
         db.session.add(admin)
     else:
         if default_plan and admin.membership_plan_id is None:
@@ -1894,7 +1921,7 @@ def seed_data(app: Flask) -> None:
             company_id=company.id,
             membership_plan_id=default_plan.id if default_plan else None,
         )
-        demo_user.set_password("demo123")
+        demo_user.set_password(_seed_password("demo123"))
         db.session.add(demo_user)
     ensure_user_company_membership(demo_user, company, role='member')
     
@@ -1908,7 +1935,7 @@ def seed_data(app: Flask) -> None:
             company_id=company.id,
             membership_plan_id=default_plan.id if default_plan else None,
         )
-        readonly_user.set_password("readonly123")
+        readonly_user.set_password(_seed_password("readonly123"))
         db.session.add(readonly_user)
     ensure_user_company_membership(readonly_user, company, role='readonly')
 
@@ -2253,7 +2280,7 @@ def register():
 
 @app.route("/dev-login/<string:role>")
 def dev_login(role):
-    if app.config.get("DEBUG") is not True and os.getenv("FLASK_ENV") != "development":
+    if app.config.get("DEBUG") is not True:
         flash("Developer shortcuts are available only in development mode.", "error")
         return redirect(url_for("login"))
 
@@ -2281,16 +2308,87 @@ def login():
     if request.method == "POST":
         email = request.form.get("email", "").strip()
         password = request.form.get("password", "")
+        if not rate_ok("login", 12, 600):
+            flash("Trop d'essais. Réessayez dans dix minutes.", "error")
+            return render_template("login.html"), 429
 
-        user = User.query.filter_by(email=email).first()
+        user = User.query.filter(func.lower(User.email) == email.lower()).first()
         if user and user.check_password(password):
             login_user(user)
-            next_url = request.args.get("next") or url_for("dashboard")
+            next_url = request.args.get("next") or ""
+            if not next_url.startswith("/") or next_url[1:2] in ("/", "\\"):
+                next_url = url_for("dashboard")
             return redirect(next_url)
 
-        flash("Invalid email or password.", "error")
+        flash("E-mail ou mot de passe incorrect.", "error")
 
     return render_template("login.html")
+
+
+_attempts: dict = {}
+
+
+def rate_ok(name: str, limit: int, seconds: int) -> bool:
+    import time
+    if app.config.get("TESTING"):
+        return True
+    key, now = (name, request.remote_addr), time.time()
+    _attempts[key] = [t for t in _attempts.get(key, []) if now - t < seconds] + [now]
+    return len(_attempts[key]) <= limit
+
+
+def _reset_serializer():
+    from itsdangerous import URLSafeTimedSerializer
+    return URLSafeTimedSerializer(app.config["SECRET_KEY"], salt="reset-password")
+
+
+def reset_link(user) -> str:
+    """Lien valable une heure. Il contient la fin de l'empreinte du mot de passe : il ne sert donc qu'une fois."""
+    token = _reset_serializer().dumps([user.id, user.password_hash[-12:]])
+    return os.getenv("SITE_URL", request.url_root if request else "").rstrip("/") + "/reset/" + token
+
+
+def send_reset(user) -> bool:
+    return send_email(user.email, "Choisissez votre mot de passe OHADA360",
+                      f"Bonjour {user.name},\n\nOuvrez ce lien pour choisir votre mot de passe. Il est valable une heure :\n\n{reset_link(user)}\n\n"
+                      "Si vous n'avez rien demandé, ignorez ce message.\n\nOHADA360")
+
+
+@app.route("/forgot", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "POST":
+        user = User.query.filter(func.lower(User.email) == request.form.get("email", "").strip().lower()).first()
+        if user and rate_ok("forgot", 5, 3600):
+            send_reset(user)
+        flash("Si un compte existe avec cette adresse, un lien vient d'être envoyé.", "success")
+        return redirect(url_for("login"))
+    return render_template("password.html", token=None)
+
+
+@app.route("/reset/<string:token>", methods=["GET", "POST"])
+def reset_password(token):
+    user = None
+    try:
+        uid, tail = _reset_serializer().loads(token, max_age=3600)
+        user = db.session.get(User, uid)
+        if user and user.password_hash[-12:] != tail:
+            user = None
+    except Exception:
+        pass
+    if not user:
+        flash("Ce lien n'est plus valable. Demandez-en un nouveau.", "error")
+        return redirect(url_for("forgot_password"))
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        if len(password) < 8 or password != request.form.get("confirm", ""):
+            flash("Il faut au moins 8 caractères, identiques dans les deux champs.", "error")
+        else:
+            user.set_password(password)
+            db.session.commit()
+            login_user(user)
+            flash("Votre mot de passe est enregistré.", "success")
+            return redirect(url_for("dashboard"))
+    return render_template("password.html", token=token)
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -3328,9 +3426,8 @@ def admin_cron_jobs_run_newsletters():
 
 @app.route("/cron/newsletters")
 def cron_newsletters():
-    """Invoked by Vercel Cron (see vercel.json) on a schedule. Vercel sends
-    `Authorization: Bearer <CRON_SECRET>` automatically when the CRON_SECRET
-    env var is configured — this must match, or the request is refused."""
+    """Appelée par une tâche planifiée de cPanel avec l'en-tête
+    `Authorization: Bearer <CRON_SECRET>`. Sans le bon secret, la demande est refusée."""
     secret = os.getenv("CRON_SECRET", "")
     auth_header = request.headers.get("Authorization", "")
     if not secret or auth_header != f"Bearer {secret}":

@@ -6,3 +6,5 @@ __pycache__/
 !.env.example
 .vercel
 .env*
+ohada_app.db
+*.db
