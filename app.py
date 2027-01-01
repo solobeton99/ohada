@@ -1891,11 +1891,13 @@ def seed_data(app: Flask) -> None:
         db.session.add(company)
         db.session.flush()
 
-    admin = User.query.filter_by(email="admin@ohada.local").first()
+    # ADMIN_EMAIL (fichier .env) : adresse réelle du propriétaire, pour recevoir le lien « mot de passe oublié ».
+    admin_email = os.getenv("ADMIN_EMAIL") or "admin@ohada.local"
+    admin = User.query.filter_by(email=admin_email).first()
     if admin is None:
         admin = User(
             name="System Admin",
-            email="admin@ohada.local",
+            email=admin_email,
             role="admin",
             country="CI",
             company_id=company.id,
