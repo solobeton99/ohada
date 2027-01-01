@@ -4445,5 +4445,11 @@ def inject_page_help():
     return {"page_help": PAGE_HELP_CONTENT.get(request.endpoint)}
 
 
+# Connecteur pour Claude et ChatGPT : adresse /mcp, page /admin/mcp.
+import mcp_site  # noqa: E402
+
+mcp_site.setup(globals())
+
+
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=int(os.getenv("PORT", "9000")))
